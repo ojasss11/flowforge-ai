@@ -1,6 +1,6 @@
+![FlowForge AI](images/image1.jpg)
+
 <div align="center">
-  ![FlowForge AI](images/image1.jpg)
-  
   <h1>FlowForge AI</h1>
   <h3>Build Powerful AI Automations Visually</h3>
 
