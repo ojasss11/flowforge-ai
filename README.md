@@ -1,36 +1,116 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
+  ![FlowForge AI](images/image1.jpg)
+  
+  <h1>FlowForge AI</h1>
+  <h3>Build Powerful AI Automations Visually</h3>
 
-## Getting Started
+  <p>
+    <a href="#features">
+      <img src="https://img.shields.io/badge/Features-8A2BE2?style=for-the-badge" alt="Features"/>
+    </a>
+    <a href="#tech-stack">
+      <img src="https://img.shields.io/badge/Tech_Stack-00C7B7?style=for-the-badge" alt="Tech Stack"/>
+    </a>
+    <a href="#installation">
+      <img src="https://img.shields.io/badge/Installation-FF6B6B?style=for-the-badge" alt="Installation"/>
+    </a>
+  </p>
+</div>
 
-First, run the development server:
+---
+
+## ✨ What is FlowForge AI?
+
+**FlowForge AI** is a modern, self-hosted **visual workflow automation platform** with powerful AI capabilities. Drag, drop, and connect nodes to build complex automations — from simple notifications to advanced AI-powered workflows.
+
+---
+
+## 🚀 Key Features
+
+![Key Features](images/image4.jpg)
+
+- **Drag & Drop Workflow Builder** — Intuitive visual editor
+- **AI Nodes** — OpenAI, Anthropic Claude, Gemini, Grok & more
+- **Multiple Triggers & Integrations** — HTTP, Webhook, Google Sheets, Slack, Stripe, Notion, etc.
+- **Execution History & Logs** — Full visibility into every run
+- **Secure Credentials Vault** — Safely store API keys
+- **Self-hosted & Open Source**
+
+---
+
+## 📸 Screenshots
+
+### Workflow Editor
+
+![Workflow Editor](images/image2.jpg)
+
+### Dashboard
+
+![Dashboard](images/image3.jpg)
+
+### Tech Stack
+
+![Tech Stack](images/image5.jpg)
+
+---
+
+## 🛠️ Tech Stack
+
+- **Frontend**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS
+- **UI**: shadcn/ui + Radix UI
+- **Workflow Engine**: xyflow (React Flow)
+- **Backend**: tRPC, Prisma + PostgreSQL
+- **AI**: Vercel AI SDK
+- **Workflow Execution**: Inngest
+- **Others**: Better Auth, Sentry, Jotai, Zod
+
+---
+
+## 📥 Installation & Setup
+
+### Prerequisites
+
+- Node.js 20+
+- PostgreSQL
+- pnpm (recommended)
+
+### Steps
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+# Clone the repository
+git clone https://github.com/ojasss11/flowforge-ai.git
+cd flowforge-ai
+
+# Install dependencies
+pnpm install
+
+# Setup environment variables
+cp .env.example .env.local
+
+# Setup Database
+pnpm prisma generate
+pnpm prisma db push
+
+# Run development server
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## 👨‍💻 About the Author
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Ojas Bidkar**  
+🚀 Full-Stack Developer | Next.js & React Native Developer | 3D Web Developer
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Building modern, scalable, and immersive digital experiences across web, mobile, and interactive 3D platforms.
 
-## Learn More
+**Skills & Expertise:**
 
-To learn more about Next.js, take a look at the following resources:
+- 💻 Full-Stack Development: Next.js, React, TypeScript, Node.js
+- 📱 App Development: React Native
+- 🌐 3D Web Development: Three.js, React Three Fiber
+- ⚡ Frontend Engineering: Responsive UI, Performance Optimization
+- 🛠️ Backend & APIs: REST APIs, Database Integration
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+**Connect with me:**
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **GitHub**: [ojasss11](https://github.com/ojasss11)
+- **LinkedIn**: [Ojas Bidkar](https://www.linkedin.com/in/ojas-bidkar-17ba8927b/)
