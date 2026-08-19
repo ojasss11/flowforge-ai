@@ -1,22 +1,16 @@
-import Handlebars from "handlebars";
-import { NonRetriableError } from "inngest";
 import { generateText } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import type { NodeExecutor } from "@/features/executions/types";
 import { anthropicChannel } from "@/inngest/channels/anthropic";
-import prisma from "@/lib/db";
-import { decrypt } from "@/lib/encryption";
-
-Handlebars.registerHelper("json", (context) => {
-  const jsonString = JSON.stringify(context, null, 2);
-  const safeString = new Handlebars.SafeString(jsonString);
-
-  return safeString;
-});
+import { decryptCredentialOnDemand } from "@/inngest/credentials";
+import { requireValue, wrapRuntimeError } from "@/inngest/errors";
+import { interpolateTemplate } from "@/inngest/template";
+import { toAiCompletionRecord } from "@/inngest/ai-result";
 
 type AnthropicData = {
   variableName?: string;
   credentialId?: string;
+  model?: string;
   systemPrompt?: string;
   userPrompt?: string;
 };
@@ -29,94 +23,68 @@ export const anthropicExecutor: NodeExecutor<AnthropicData> = async ({
   step,
   publish,
 }) => {
+  const nodeLabel = "Anthropic node";
+
   await publish(
-    anthropicChannel().status({
+    anthropicChannel(userId).status({
       nodeId,
       status: "loading",
     }),
   );
 
-  if (!data.variableName) {
-    await publish(
-      anthropicChannel().status({
-        nodeId,
-        status: "error",
-      })
-    );
-    throw new NonRetriableError("Anthropic node: Variable name is missing");
-  }
-
-  if (!data.credentialId) {
-    await publish(
-      anthropicChannel().status({
-        nodeId,
-        status: "error",
-      }),
-    );
-    throw new NonRetriableError("Anthropic node: Credential is required");
-  }
-
-  if (!data.userPrompt) {
-    await publish(
-      anthropicChannel().status({
-        nodeId,
-        status: "error",
-      })
-    );
-    throw new NonRetriableError("Anthropic node: User prompt is missing");
-  }
-
-  const systemPrompt = data.systemPrompt
-    ? Handlebars.compile(data.systemPrompt)(context)
-    : "You are a helpful assistant.";
-  const userPrompt = Handlebars.compile(data.userPrompt)(context);
-
-  const credential = await step.run("get-credential", () => {
-    return prisma.credential.findUnique({
-      where: {
-        id: data.credentialId,
-        userId,
-      },
-    });
-  });
-
-  if (!credential) {
-    await publish(
-      anthropicChannel().status({
-        nodeId,
-        status: "error",
-      })
-    );
-    throw new NonRetriableError("Anthropic node: Credential not found");
-  }
-
-  const anthropic = createAnthropic({
-    apiKey: decrypt(credential.value),
-  });
-
   try {
-    const { steps } = await step.ai.wrap(
+    const variableName = requireValue(
+      data.variableName,
+      nodeLabel,
+      "Variable name is missing",
+    );
+    const credentialId = requireValue(
+      data.credentialId,
+      nodeLabel,
+      "Credential is required",
+    );
+    const userPromptTemplate = requireValue(
+      data.userPrompt,
+      nodeLabel,
+      "User prompt is missing",
+    );
+
+    const systemPrompt = interpolateTemplate(
+      data.systemPrompt,
+      context,
+      "You are a helpful assistant.",
+    );
+    const userPrompt = interpolateTemplate(userPromptTemplate, context);
+    const apiKey = await decryptCredentialOnDemand({
+      credentialId,
+      userId,
+      nodeLabel,
+    });
+
+    const anthropic = createAnthropic({ apiKey });
+
+    const result = await step.ai.wrap(
       "anthropic-generate-text",
       generateText,
       {
-        model: anthropic("claude-sonnet-4-5"),
+        model: anthropic(data.model || "claude-sonnet-4-5"),
         system: systemPrompt,
         prompt: userPrompt,
         experimental_telemetry: {
           isEnabled: true,
-          recordInputs: true,
-          recordOutputs: true,
+          recordInputs: false,
+          recordOutputs: false,
         },
       },
     );
 
-    const text = 
-      steps[0].content[0].type === "text" 
-        ? steps[0].content[0].text
-        : "";
-    
+    const completion = toAiCompletionRecord(
+      result,
+      data.model || "claude-sonnet-4-5",
+    );
+
     await publish(
-      anthropicChannel().status({
+      anthropicChannel(userId).status({
         nodeId,
         status: "success",
       }),
@@ -124,17 +92,15 @@ export const anthropicExecutor: NodeExecutor<AnthropicData> = async ({
 
     return {
       ...context,
-      [data.variableName]: {
-        text,
-      },
-    }
+      [variableName]: completion,
+    };
   } catch (error) {
-     await publish(
-      anthropicChannel().status({
+    await publish(
+      anthropicChannel(userId).status({
         nodeId,
         status: "error",
       }),
     );
-    throw error;
+    return wrapRuntimeError(nodeLabel, error);
   }
 };

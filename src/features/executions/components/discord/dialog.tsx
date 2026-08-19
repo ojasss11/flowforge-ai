@@ -18,7 +18,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { TemplateTextarea } from "../shared/template-textarea";
 import z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -30,7 +30,7 @@ const formSchema = z.object({
     .string()
     .min(1, { message: "Variable name is required" })
     .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, { 
-      message: "Variable name must start with a letter or underscore and container only letters, numbers, and underscores",
+        message: "Variable name must start with a letter or underscore and contain only letters, numbers, and underscores",
     }),
   username: z.string().optional(),
   content: z
@@ -146,7 +146,7 @@ export const DiscordDialog = ({
               <FormItem>
                 <FormLabel>Message Content</FormLabel>
                 <FormControl>
-                  <Textarea
+                  <TemplateTextarea
                     placeholder="Summary: {{myGemini.text}}"
                     className="min-h-[80px] font-mono text-sm"
                     {...field}

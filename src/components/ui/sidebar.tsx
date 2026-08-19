@@ -518,6 +518,7 @@ function SidebarMenuButton({
       data-size={size}
       data-active={isActive}
       className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
+      {...(!asChild ? { type: "button" as const } : {})}
       {...props}
     />
   )
@@ -534,7 +535,13 @@ function SidebarMenuButton({
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipTrigger asChild>
+        {asChild ? (
+          <span className="flex w-full min-w-0">{button}</span>
+        ) : (
+          button
+        )}
+      </TooltipTrigger>
       <TooltipContent
         side="right"
         align="center"

@@ -1,5 +1,5 @@
 import { NodeProps } from "@xyflow/react";
-import { memo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { BaseTriggerNode } from "../base-trigger-node";
 import { GoogleFormTriggerDialog } from "./dialog";
 import { useNodeStatus } from "@/features/executions/hooks/use-node-status";
@@ -16,7 +16,7 @@ export const GoogleFormTrigger = memo((props: NodeProps) => {
     refreshToken: fetchGoogleFormTriggerRealtimeToken,
   });
 
-  const handleOpenSettings = () => setDialogOpen(true);
+  const handleOpenSettings = useCallback(() => setDialogOpen(true), []);
 
   return (
     <>

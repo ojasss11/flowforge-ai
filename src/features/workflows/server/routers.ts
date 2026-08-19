@@ -2,25 +2,122 @@ import { generateSlug } from "random-word-slugs";
 import prisma from "@/lib/db";
 import type { Node, Edge } from "@xyflow/react";
 import { createTRPCRouter, premiumProcedure, protectedProcedure } from "@/trpc/init";
+import { TRPCError } from "@trpc/server";
 import z from "zod";
-import { PAGINATION } from "@/config/constants";
-import { NodeType } from "@/generated/prisma";
-import { inngest } from "@/inngest/client";
+import { NodeType, Prisma } from "@/generated/prisma";
 import { sendWorkflowExecution } from "@/inngest/utils";
+import { buildWorkflowWebhookUrl } from "@/lib/webhook-auth";
+import { rateLimit } from "@/lib/rate-limit";
+import { createId } from "@paralleldrive/cuid2";
+import {
+  getWorkflowTemplate,
+  WORKFLOW_TEMPLATE_IDS,
+} from "@/features/workflows/lib/templates";
+import {
+  boundedJsonRecord,
+  displayNameSchema,
+  entityIdSchema,
+  paginationSchema,
+  searchSchema,
+} from "@/lib/validation";
+
+const MAX_NODES = 250;
+const MAX_EDGES = 500;
+const MAX_NODE_DATA_BYTES = 32_000;
+
+const workflowNotFound = () =>
+  new TRPCError({ code: "NOT_FOUND", message: "Workflow not found" });
+
+const requireOwnedWorkflow = async (id: string, userId: string) => {
+  const workflow = await prisma.workflow.findFirst({
+    where: { id, userId },
+  });
+
+  if (!workflow) {
+    throw workflowNotFound();
+  }
+
+  return workflow;
+};
+
+const graphSchema = z
+  .object({
+    id: entityIdSchema,
+    nodes: z
+      .array(
+        z.object({
+          id: entityIdSchema,
+          type: z.enum(NodeType),
+          position: z.object({
+            x: z.number().finite(),
+            y: z.number().finite(),
+          }),
+          data: boundedJsonRecord(MAX_NODE_DATA_BYTES).optional(),
+        }),
+      )
+      .max(MAX_NODES),
+    edges: z
+      .array(
+        z.object({
+          source: entityIdSchema,
+          target: entityIdSchema,
+          sourceHandle: z.string().max(100).nullish(),
+          targetHandle: z.string().max(100).nullish(),
+        }),
+      )
+      .max(MAX_EDGES),
+  })
+  .superRefine((input, ctx) => {
+    const nodeIds = new Set<string>();
+
+    for (const node of input.nodes) {
+      if (nodeIds.has(node.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["nodes"],
+          message: "Duplicate node id",
+        });
+        return;
+      }
+      nodeIds.add(node.id);
+    }
+
+    // Edges may only reference nodes submitted in this payload, otherwise a
+    // crafted request could attach connections to another tenant's nodes.
+    for (const edge of input.edges) {
+      if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["edges"],
+          message: "Edge references an unknown node",
+        });
+        return;
+      }
+    }
+  });
 
 export const workflowsRouter = createTRPCRouter({
   execute: protectedProcedure
-    .input(z.object({ id: z.string() }))
+    .input(z.object({ id: entityIdSchema }))
     .mutation(async ({ input, ctx }) => {
-      const workflow = await prisma.workflow.findUniqueOrThrow({
-        where: {
-          id: input.id,
-          userId: ctx.auth.user.id,
-        },
+      // Each run fans out to Inngest and can spend paid AI credits.
+      const limit = rateLimit({
+        key: `workflow-execute:${ctx.auth.user.id}`,
+        limit: 30,
+        windowMs: 60_000,
       });
 
+      if (!limit.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many executions. Try again in a moment.",
+        });
+      }
+
+      const workflow = await requireOwnedWorkflow(input.id, ctx.auth.user.id);
+
       await sendWorkflowExecution({
-        workflowId: input.id,
+        workflowId: workflow.id,
       });
 
       return workflow;
@@ -40,43 +137,80 @@ export const workflowsRouter = createTRPCRouter({
       },
     });
   }),
+  createFromTemplate: premiumProcedure
+    .input(z.object({ templateId: z.enum(WORKFLOW_TEMPLATE_IDS) }))
+    .mutation(async ({ ctx, input }) => {
+      const template = getWorkflowTemplate(input.templateId);
+      const nodeIds = new Map(
+        template.nodes.map((node) => [node.key, createId()] as const),
+      );
+
+      return prisma.$transaction(async (tx) => {
+        const workflow = await tx.workflow.create({
+          data: {
+            name: template.name,
+            userId: ctx.auth.user.id,
+          },
+        });
+
+        await tx.node.createMany({
+          data: template.nodes.map((node) => ({
+            id: nodeIds.get(node.key)!,
+            workflowId: workflow.id,
+            name: node.type,
+            type: node.type,
+            position: node.position,
+            data: node.data as Prisma.InputJsonObject,
+          })),
+        });
+
+        await tx.connection.createMany({
+          data: template.edges.map((edge) => ({
+            workflowId: workflow.id,
+            fromNodeId: nodeIds.get(edge.from)!,
+            toNodeId: nodeIds.get(edge.to)!,
+          })),
+        });
+
+        return workflow;
+      });
+    }),
   remove: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(({ ctx, input }) => {
+    .input(z.object({ id: entityIdSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const workflow = await requireOwnedWorkflow(input.id, ctx.auth.user.id);
+
       return prisma.workflow.delete({
-        where: {
-          id: input.id,
-          userId: ctx.auth.user.id,
-        },
-      })
+        where: { id: workflow.id },
+      });
     }),
   update: protectedProcedure
-    .input(
-      z.object({ 
-        id: z.string(), 
-        nodes: z.array(
-          z.object({
-            id: z.string(),
-            type: z.string().nullish(),
-            position: z.object({ x: z.number(), y: z.number() }),
-            data: z.record(z.string(), z.any()).optional(),
-          }),
-        ),
-        edges: z.array(
-          z.object({
-            source: z.string(),
-            target: z.string(),
-            sourceHandle: z.string().nullish(),
-            targetHandle: z.string().nullish(),
-          }),
-        ),
-      }),
-    )
+    .input(graphSchema)
     .mutation(async ({ ctx, input }) => {
       const { id, nodes, edges } = input;
 
-      const workflow = await prisma.workflow.findUniqueOrThrow({
-        where: { id, userId: ctx.auth.user.id },
+      const workflow = await requireOwnedWorkflow(id, ctx.auth.user.id);
+
+      const seenEdges = new Set<string>();
+      const connections = edges.flatMap((edge) => {
+        const fromOutput = edge.sourceHandle || "main";
+        const toInput = edge.targetHandle || "main";
+        const key = `${edge.source}:${edge.target}:${fromOutput}:${toInput}`;
+
+        if (seenEdges.has(key)) {
+          return [];
+        }
+        seenEdges.add(key);
+
+        return [
+          {
+            workflowId: id,
+            fromNodeId: edge.source,
+            toNodeId: edge.target,
+            fromOutput,
+            toInput,
+          },
+        ];
       });
 
       // Transaction to ensure consistency
@@ -91,22 +225,16 @@ export const workflowsRouter = createTRPCRouter({
           data: nodes.map((node) => ({
             id: node.id,
             workflowId: id,
-            name: node.type || "unknown",
-            type: node.type as NodeType,
+            name: node.type,
+            type: node.type,
             position: node.position,
-            data: node.data || {},
+            data: (node.data ?? {}) as Prisma.InputJsonObject,
           })),
         });
 
         // Create connections
         await tx.connection.createMany({
-          data: edges.map((edge) => ({
-            workflowId: id,
-            fromNodeId: edge.source,
-            toNodeId: edge.target,
-            fromOutput: edge.sourceHandle || "main",
-            toInput: edge.targetHandle || "main",
-          })),
+          data: connections,
         });
 
         // Update workflow's updateAt timestamp
@@ -119,20 +247,26 @@ export const workflowsRouter = createTRPCRouter({
       });
     }),
   updateName: protectedProcedure
-    .input(z.object({ id: z.string(), name: z.string().min(1) }))
-    .mutation(({ ctx, input }) => {
+    .input(z.object({ id: entityIdSchema, name: displayNameSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const workflow = await requireOwnedWorkflow(input.id, ctx.auth.user.id);
+
       return prisma.workflow.update({
-        where: { id: input.id, userId: ctx.auth.user.id },
+        where: { id: workflow.id },
         data: { name: input.name },
       });
     }),
   getOne: protectedProcedure
-    .input(z.object({ id: z.string() }))
+    .input(z.object({ id: entityIdSchema }))
     .query(async ({ ctx, input }) => {
-      const workflow = await prisma.workflow.findUniqueOrThrow({
+      const workflow = await prisma.workflow.findFirst({
         where: { id: input.id, userId: ctx.auth.user.id },
         include: { nodes: true, connections: true },
       });
+
+      if (!workflow) {
+        throw workflowNotFound();
+      }
 
       // Transform server nodes to react-flow compatible nodes
       const nodes: Node[] = workflow.nodes.map((node) => ({
@@ -158,16 +292,36 @@ export const workflowsRouter = createTRPCRouter({
         edges,
       };
     }),
+  getWebhookConfig: protectedProcedure
+    .input(
+      z.object({
+        id: entityIdSchema,
+        kind: z.enum(["google-form", "stripe"]),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const workflow = await prisma.workflow.findFirst({
+        where: {
+          id: input.id,
+          userId: ctx.auth.user.id,
+        },
+        select: { id: true },
+      });
+
+      if (!workflow) {
+        throw workflowNotFound();
+      }
+
+      return {
+        url: buildWorkflowWebhookUrl(input.kind, workflow.id),
+        headerName: "x-webhook-token",
+      };
+    }),
   getMany: protectedProcedure
     .input(
       z.object({
-        page: z.number().default(PAGINATION.DEFAULT_PAGE),
-        pageSize: z
-          .number()
-          .min(PAGINATION.MIN_PAGE_SIZE)
-          .max(PAGINATION.MAX_PAGE_SIZE)
-          .default(PAGINATION.DEFAULT_PAGE_SIZE),
-        search: z.string().default(""),
+        ...paginationSchema,
+        search: searchSchema,
       })
     )
     .query(async ({ ctx, input }) => {

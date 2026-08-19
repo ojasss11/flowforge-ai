@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -25,35 +26,60 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import z from "zod";
+import { HandlebarsHint } from "../shared/handlebars-hint";
+import { TemplateTextarea } from "../shared/template-textarea";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { PlusIcon, TrashIcon } from "lucide-react";
 import { useEffect } from "react";
-import { Button } from "@/components/ui/button";
+import { useFieldArray, useForm } from "react-hook-form";
+import z from "zod";
+
+const HTTP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
 
 const formSchema = z.object({
   variableName: z
     .string()
     .min(1, { message: "Variable name is required" })
-    .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, { 
-      message: "Variable name must start with a letter or underscore and container only letters, numbers, and underscores",
+    .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, {
+      message:
+        "Variable name must start with a letter or underscore and contain only letters, numbers, and underscores",
     }),
-  endpoint: z.string()
-    .min(1, { message: "Please enter a valid URL" }),
-  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
-  body: z
-    .string()
-    .optional()
+  endpoint: z.string().min(1, { message: "Please enter a URL" }),
+  method: z.enum(HTTP_METHODS),
+  headers: z.array(
+    z.object({
+      key: z.string(),
+      value: z.string(),
+    }),
+  ),
+  body: z.string().optional(),
 });
 
 export type HttpRequestFormValues = z.infer<typeof formSchema>;
 
+type HttpRequestDialogDefaults = {
+  variableName?: string;
+  endpoint?: string;
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  headers?: { key: string; value: string }[];
+  body?: string;
+};
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (values: z.infer<typeof formSchema>) => void;
-  defaultValues?: Partial<HttpRequestFormValues>;
+  onSubmit: (values: HttpRequestFormValues) => void;
+  defaultValues?: HttpRequestDialogDefaults;
+}
+
+const toHttpMethod = (
+  method?: HttpRequestDialogDefaults["method"],
+): HttpRequestFormValues["method"] => {
+  if (method === "PATCH" || !method) {
+    return method === "PATCH" ? "PUT" : "GET";
+  }
+
+  return method;
 };
 
 export const HttpRequestDialog = ({
@@ -67,18 +93,28 @@ export const HttpRequestDialog = ({
     defaultValues: {
       variableName: defaultValues.variableName || "",
       endpoint: defaultValues.endpoint || "",
-      method: defaultValues.method || "GET",
+      method: toHttpMethod(defaultValues.method),
+      headers: defaultValues.headers?.length
+        ? defaultValues.headers
+        : [{ key: "", value: "" }],
       body: defaultValues.body || "",
     },
   });
 
-  // Reset form values when dialog opens with new defaults
+  const { fields, append, remove } = useFieldArray({
+    control: form.control,
+    name: "headers",
+  });
+
   useEffect(() => {
     if (open) {
       form.reset({
         variableName: defaultValues.variableName || "",
         endpoint: defaultValues.endpoint || "",
-        method: defaultValues.method || "GET",
+        method: toHttpMethod(defaultValues.method),
+        headers: defaultValues.headers?.length
+          ? defaultValues.headers
+          : [{ key: "", value: "" }],
         body: defaultValues.body || "",
       });
     }
@@ -86,26 +122,29 @@ export const HttpRequestDialog = ({
 
   const watchVariableName = form.watch("variableName") || "myApiCall";
   const watchMethod = form.watch("method");
-  const showBodyField = ["POST", "PUT", "PATCH"].includes(watchMethod);
+  const showBodyField = watchMethod === "POST" || watchMethod === "PUT";
 
   const handleSubmit = (values: z.infer<typeof formSchema>) => {
-    onSubmit(values);
+    onSubmit({
+      ...values,
+      headers: values.headers.filter((header) => header.key.trim()),
+    });
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>HTTP Request</DialogTitle>
           <DialogDescription>
-            Configure settings for the HTTP Request node.
+            Configure the method, URL, headers, and body for this request.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(handleSubmit)}
-            className="space-y-8 mt-4"
+            className="mt-4 space-y-6"
           >
             <FormField
               control={form.control}
@@ -114,14 +153,13 @@ export const HttpRequestDialog = ({
                 <FormItem>
                   <FormLabel>Variable Name</FormLabel>
                   <FormControl>
-                    <Input
-                      placeholder="myApiCall"
-                      {...field}
-                    />
+                    <Input placeholder="myApiCall" {...field} />
                   </FormControl>
                   <FormDescription>
-                    Use this name to reference the result in other nodes:{" "}
-                    {`{{${watchVariableName}.httpResponse.data}}`}
+                    Reference the response as{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+                      {`{{${watchVariableName}.httpResponse.data}}`}
+                    </code>
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -133,26 +171,20 @@ export const HttpRequestDialog = ({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Method</FormLabel>
-                  <Select
-                    onValueChange={field.onChange}
-                    defaultValue={field.value}
-                  >
+                  <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Select a method" />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      <SelectItem value="GET">GET</SelectItem>
-                      <SelectItem value="POST">POST</SelectItem>
-                      <SelectItem value="PUT">PUT</SelectItem>
-                      <SelectItem value="PATCH">PATCH</SelectItem>
-                      <SelectItem value="DELETE">DELETE</SelectItem>
+                      {HTTP_METHODS.map((method) => (
+                        <SelectItem key={method} value={method}>
+                          {method}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
-                  <FormDescription>
-                    The HTTP method to use for this request
-                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -162,45 +194,105 @@ export const HttpRequestDialog = ({
               name="endpoint"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Endpoint URL</FormLabel>
+                  <div className="flex items-center justify-between gap-2">
+                    <FormLabel>Endpoint URL</FormLabel>
+                    <HandlebarsHint />
+                  </div>
                   <FormControl>
                     <Input
                       placeholder="https://api.example.com/users/{{httpResponse.data.id}}"
                       {...field}
                     />
                   </FormControl>
-                  <FormDescription>
-                    Static URL or use {"{{variables}}"} for simple values or {"{{json variable}}"} to stringify objects
-                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            {showBodyField && (
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <FormLabel>Headers</FormLabel>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => append({ key: "", value: "" })}
+                >
+                  <PlusIcon className="size-3.5" />
+                  Add header
+                </Button>
+              </div>
+              <div className="space-y-2">
+                {fields.map((field, index) => (
+                  <div key={field.id} className="flex items-start gap-2">
+                    <FormField
+                      control={form.control}
+                      name={`headers.${index}.key`}
+                      render={({ field: keyField }) => (
+                        <FormItem className="flex-1">
+                          <FormControl>
+                            <Input placeholder="Header name" {...keyField} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name={`headers.${index}.value`}
+                      render={({ field: valueField }) => (
+                        <FormItem className="flex-1">
+                          <FormControl>
+                            <Input placeholder="Value" {...valueField} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="mt-0.5"
+                      onClick={() => remove(index)}
+                      disabled={fields.length === 1}
+                      aria-label="Remove header"
+                    >
+                      <TrashIcon className="size-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {showBodyField ? (
               <FormField
                 control={form.control}
                 name="body"
                 render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Request Body</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder={
-                        '{\n  "userId": "{{httpResponse.data.id}}",\n  "name": "{{httpResponse.data.name}}",\n  "items": "{{httpResponse.data.items}}"\n}'
-                      }
-                      className="min-h-[120px] font-mono text-sm"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    JSON with template variables. Use {"{{variables}}"} for simple values or {"{{json variable}}"} to stringify objects
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
+                  <FormItem>
+                    <div className="flex items-center justify-between gap-2">
+                      <FormLabel>Request Body</FormLabel>
+                      <HandlebarsHint />
+                    </div>
+                    <FormControl>
+                      <TemplateTextarea
+                        placeholder={
+                          '{\n  "userId": "{{httpResponse.data.id}}"\n}'
+                        }
+                        className="min-h-[120px] font-mono text-sm"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      JSON body. Templates are resolved before the request is sent.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            )}
-            <DialogFooter className="mt-4">
+            ) : null}
+            <DialogFooter>
               <Button type="submit">Save</Button>
             </DialogFooter>
           </form>

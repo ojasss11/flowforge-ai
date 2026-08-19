@@ -16,7 +16,7 @@ import { useRemoveCredential, useSuspenseCredentials } from "../hooks/use-creden
 import { useRouter } from "next/navigation";
 import { useCredentialsParams } from "../hooks/use-credentials-params";
 import { useEntitySearch } from "@/hooks/use-entity-search";
-import type { Credential } from "@/generated/prisma";
+import type { PublicCredential } from "../server/to-public-credential";
 import { CredentialType } from "@/generated/prisma";
 import Image from "next/image";
 
@@ -123,7 +123,7 @@ const credentialLogos: Record<CredentialType, string> = {
 export const CredentialItem = ({
   data,
 }: { 
-  data: Credential
+  data: PublicCredential
 }) => {
   const removeCredential = useRemoveCredential();
 
@@ -139,9 +139,8 @@ export const CredentialItem = ({
       title={data.name}
       subtitle={
         <>
-          Updated {formatDistanceToNow(data.updatedAt, { addSuffix: true })}{" "}
-          &bull; Created{" "}
-          {formatDistanceToNow(data.createdAt, { addSuffix: true })}
+          {data.maskedValue} &bull; Updated{" "}
+          {formatDistanceToNow(data.updatedAt, { addSuffix: true })}
         </>
       }
       image={

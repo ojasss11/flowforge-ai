@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -18,24 +19,33 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import z from "zod";
+import { HandlebarsHint } from "../shared/handlebars-hint";
+import { TemplateTextarea } from "../shared/template-textarea";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
 import { useEffect } from "react";
-import { Button } from "@/components/ui/button";
+import { useForm } from "react-hook-form";
+import z from "zod";
 
 const formSchema = z.object({
   variableName: z
     .string()
     .min(1, { message: "Variable name is required" })
-    .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, { 
-      message: "Variable name must start with a letter or underscore and container only letters, numbers, and underscores",
+    .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, {
+      message:
+        "Variable name must start with a letter or underscore and contain only letters, numbers, and underscores",
     }),
-  content: z
+  content: z.string().min(1, "Message content is required"),
+  webhookUrl: z
     .string()
-    .min(1, "Message content is required"),
-  webhookUrl: z.string().min(1, "Webhook URL is required"),
+    .min(1, "Webhook URL is required")
+    .refine(
+      (value) =>
+        value.includes("hooks.slack.com") ||
+        value.includes("hooks.slack-gov.com"),
+      {
+        message: "Enter a Slack Incoming Webhook URL (hooks.slack.com)",
+      },
+    ),
 });
 
 export type SlackFormValues = z.infer<typeof formSchema>;
@@ -45,7 +55,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   onSubmit: (values: z.infer<typeof formSchema>) => void;
   defaultValues?: Partial<SlackFormValues>;
-};
+}
 
 export const SlackDialog = ({
   open,
@@ -62,7 +72,6 @@ export const SlackDialog = ({
     },
   });
 
-  // Reset form values when dialog opens with new defaults
   useEffect(() => {
     if (open) {
       form.reset({
@@ -82,17 +91,17 @@ export const SlackDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Slack Configuration</DialogTitle>
           <DialogDescription>
-            Configure the Slack webhook settings for this node.
+            Send a message through a Slack Incoming Webhook.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(handleSubmit)}
-            className="space-y-8 mt-4"
+            className="mt-4 space-y-6"
           >
             <FormField
               control={form.control}
@@ -101,14 +110,13 @@ export const SlackDialog = ({
                 <FormItem>
                   <FormLabel>Variable Name</FormLabel>
                   <FormControl>
-                    <Input
-                      placeholder="mySlack"
-                      {...field}
-                    />
+                    <Input placeholder="mySlack" {...field} />
                   </FormControl>
                   <FormDescription>
-                    Use this name to reference the result in other nodes:{" "}
-                    {`{{${watchVariableName}.text}}`}
+                    Reference this result later as{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+                      {`{{${watchVariableName}.text}}`}
+                    </code>
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -120,18 +128,19 @@ export const SlackDialog = ({
               name="webhookUrl"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Webhook URL</FormLabel>
+                  <FormLabel>Incoming Webhook URL</FormLabel>
                   <FormControl>
                     <Input
-                      placeholder="https://discord.com/api/webhooks/..."
+                      placeholder="https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXX"
                       {...field}
                     />
                   </FormControl>
                   <FormDescription>
-                    Get this from Slack: Workspace Settings → Workflows → Webhooks
-                  </FormDescription>
-                  <FormDescription>
-                    Make sure you have "content" variable
+                    In Slack: Apps → Incoming Webhooks → Add New Webhook to
+                    Workspace. Copy the URL that starts with{" "}
+                    <code className="font-mono text-xs">
+                      https://hooks.slack.com/services/
+                    </code>
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -142,24 +151,27 @@ export const SlackDialog = ({
               control={form.control}
               name="content"
               render={({ field }) => (
-              <FormItem>
-                <FormLabel>Message Content</FormLabel>
-                <FormControl>
-                  <Textarea
-                    placeholder="Summary: {{myGemini.text}}"
-                    className="min-h-[80px] font-mono text-sm"
-                    {...field}
-                  />
-                </FormControl>
+                <FormItem>
+                  <div className="flex items-center justify-between gap-2">
+                    <FormLabel>Message text</FormLabel>
+                    <HandlebarsHint />
+                  </div>
+                  <FormControl>
+                    <TemplateTextarea
+                      placeholder="Summary: {{myGemini.text}}"
+                      className="min-h-[80px] font-mono text-sm"
+                      {...field}
+                    />
+                  </FormControl>
                   <FormDescription>
-                    The message to send. Use {"{{variables}}"} for simple values
-                    or {"{{json variable}}"} to stringify objects
+                    Posted as the webhook{" "}
+                    <code className="font-mono text-xs">text</code> field.
                   </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-            <DialogFooter className="mt-4">
+            <DialogFooter>
               <Button type="submit">Save</Button>
             </DialogFooter>
           </form>

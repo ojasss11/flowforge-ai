@@ -1,81 +1,80 @@
-import Handlebars from "handlebars";
 import { NonRetriableError } from "inngest";
 import ky, { type Options as KyOptions } from "ky";
 import type { NodeExecutor } from "@/features/executions/types";
 import { httpRequestChannel } from "@/inngest/channels/http-request";
-
-Handlebars.registerHelper("json", (context) => {
-  const jsonString = JSON.stringify(context, null, 2);
-  const safeString = new Handlebars.SafeString(jsonString);
-
-  return safeString;
-});
+import { interpolateTemplate } from "@/inngest/template";
+import { configError, wrapRuntimeError } from "@/inngest/errors";
 
 type HttpRequestData = {
   variableName?: string;
   endpoint?: string;
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  headers?: { key: string; value: string }[];
   body?: string;
 };
 
 export const httpRequestExecutor: NodeExecutor<HttpRequestData> = async ({
   data,
   nodeId,
+  userId,
   context,
   step,
   publish,
 }) => {
+  const nodeLabel = "HTTP Request node";
+
   await publish(
-    httpRequestChannel().status({
+    httpRequestChannel(userId).status({
       nodeId,
       status: "loading",
     }),
   );
 
   try {
-    const result = await step.run("http-request", async () => {
-      if (!data.endpoint) {
-        await publish(
-          httpRequestChannel().status({
-            nodeId,
-            status: "error",
-          }),
-        );
-        throw new NonRetriableError("HTTP Request node: No endpoint configured");
+    if (!data.endpoint) {
+      configError(nodeLabel, "No endpoint configured");
+    }
+
+    if (!data.variableName) {
+      configError(nodeLabel, "Variable name not configured");
+    }
+
+    if (!data.method) {
+      configError(nodeLabel, "Method not configured");
+    }
+
+    const result = await step.run(`http-request:${nodeId}`, async () => {
+      const endpoint = interpolateTemplate(data.endpoint, context);
+      if (!endpoint) {
+        throw new NonRetriableError(`${nodeLabel}: Endpoint resolved to empty`);
       }
 
-      if (!data.variableName) {
-        await publish(
-          httpRequestChannel().status({
-            nodeId,
-            status: "error",
-          }),
-        );
-        throw new NonRetriableError("HTTP Request node: Variable name not configured");
-      }
-
-      if (!data.method) {
-        await publish(
-          httpRequestChannel().status({
-            nodeId,
-            status: "error",
-          }),
-        );
-        throw new NonRetriableError("HTTP Request node: Method not configured");
-      }
-
-      const endpoint = Handlebars.compile(data.endpoint)(context);
-      const method = data.method;
-
+      const method = data.method!;
       const options: KyOptions = { method };
+      const headers: Record<string, string> = {};
+
+      for (const header of data.headers ?? []) {
+        if (!header.key.trim()) {
+          continue;
+        }
+        headers[header.key] = interpolateTemplate(header.value, context);
+      }
 
       if (["POST", "PUT", "PATCH"].includes(method)) {
-        const resolved = Handlebars.compile(data.body || "{}")(context);
-        JSON.parse(resolved);
+        const resolved = interpolateTemplate(data.body, context, "{}");
+        try {
+          JSON.parse(resolved);
+        } catch {
+          throw new NonRetriableError(`${nodeLabel}: Request body is not valid JSON`);
+        }
         options.body = resolved;
-        options.headers = {
-          "Content-Type": "application/json",
-        };
+        if (!headers["Content-Type"] && !headers["content-type"]) {
+          headers["Content-Type"] = "application/json";
+        }
+      }
+
+      if (Object.keys(headers).length > 0) {
+        options.headers = headers;
       }
 
       const response = await ky(endpoint, options);
@@ -84,22 +83,20 @@ export const httpRequestExecutor: NodeExecutor<HttpRequestData> = async ({
         ? await response.json()
         : await response.text();
 
-      const responsePayload = {
-        httpResponse: {
-          status: response.status,
-          statusText: response.statusText,
-          data: responseData,
-        },
-      };
-
       return {
         ...context,
-        [data.variableName]: responsePayload,
-      }
+        [data.variableName!]: {
+          httpResponse: {
+            status: response.status,
+            statusText: response.statusText,
+            data: responseData ?? null,
+          },
+        },
+      };
     });
 
     await publish(
-      httpRequestChannel().status({
+      httpRequestChannel(userId).status({
         nodeId,
         status: "success",
       }),
@@ -108,11 +105,11 @@ export const httpRequestExecutor: NodeExecutor<HttpRequestData> = async ({
     return result;
   } catch (error) {
     await publish(
-      httpRequestChannel().status({
+      httpRequestChannel(userId).status({
         nodeId,
         status: "error",
       }),
     );
-    throw error;
+    return wrapRuntimeError(nodeLabel, error);
   }
 };

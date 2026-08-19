@@ -1,16 +1,9 @@
-import Handlebars from "handlebars";
 import { decode } from "html-entities";
-import { NonRetriableError } from "inngest";
 import type { NodeExecutor } from "@/features/executions/types";
 import { slackChannel } from "@/inngest/channels/slack";
 import ky from "ky";
-
-Handlebars.registerHelper("json", (context) => {
-  const jsonString = JSON.stringify(context, null, 2);
-  const safeString = new Handlebars.SafeString(jsonString);
-
-  return safeString;
-});
+import { interpolateTemplate } from "@/inngest/template";
+import { configError, wrapRuntimeError } from "@/inngest/errors";
 
 type SlackData = {
   variableName?: string;
@@ -21,68 +14,50 @@ type SlackData = {
 export const slackExecutor: NodeExecutor<SlackData> = async ({
   data,
   nodeId,
+  userId,
   context,
   step,
   publish,
 }) => {
+  const nodeLabel = "Slack node";
+
   await publish(
-    slackChannel().status({
+    slackChannel(userId).status({
       nodeId,
       status: "loading",
     }),
   );
 
-  if (!data.content) {
-    await publish(
-      slackChannel().status({
-        nodeId,
-        status: "error",
-      }),
-    );
-    throw new NonRetriableError("Slack node: Message content is required");
-  }
-
-  const rawContent = Handlebars.compile(data.content)(context);
-  const content = decode(rawContent);
-
   try {
-    const result = await step.run("slack-webhook", async () => {
-      if (!data.webhookUrl) {
-        await publish(
-          slackChannel().status({
-            nodeId,
-            status: "error",
-          }),
-        );
-        throw new NonRetriableError("Slack node: Webhook URL is required");
-      }
+    if (!data.content) {
+      configError(nodeLabel, "Message content is required");
+    }
+    if (!data.webhookUrl) {
+      configError(nodeLabel, "Webhook URL is required");
+    }
+    if (!data.variableName) {
+      configError(nodeLabel, "Variable name is missing");
+    }
 
-      await ky.post(data.webhookUrl, {
+    const content = decode(interpolateTemplate(data.content, context));
+
+    const result = await step.run(`slack-webhook:${nodeId}`, async () => {
+      await ky.post(data.webhookUrl!, {
         json: {
-          content: content, // The key depends on workflow config
+          text: content || "(empty message)",
         },
       });
 
-      if (!data.variableName) {
-        await publish(
-          slackChannel().status({
-            nodeId,
-            status: "error",
-          })
-        );
-        throw new NonRetriableError("Slack node: Variable name is missing");
-      }
-
       return {
         ...context,
-        [data.variableName]: {
-          messageContent: content.slice(0, 2000),
+        [data.variableName!]: {
+          text: content || null,
         },
       };
     });
-    
+
     await publish(
-      slackChannel().status({
+      slackChannel(userId).status({
         nodeId,
         status: "success",
       }),
@@ -90,12 +65,12 @@ export const slackExecutor: NodeExecutor<SlackData> = async ({
 
     return result;
   } catch (error) {
-     await publish(
-      slackChannel().status({
+    await publish(
+      slackChannel(userId).status({
         nodeId,
         status: "error",
       }),
     );
-    throw error;
+    return wrapRuntimeError(nodeLabel, error);
   }
 };

@@ -4,48 +4,67 @@ import prisma from "@/lib/db";
 import { topologicalSort } from "./utils";
 import { ExecutionStatus, NodeType } from "@/generated/prisma";
 import { getExecutor } from "@/features/executions/lib/executor-registry";
-import { httpRequestChannel } from "./channels/http-request";
-import { manualTriggerChannel } from "./channels/manual-trigger";
-import { googleFormTriggerChannel } from "./channels/google-form-trigger";
-import { stripeTriggerChannel } from "./channels/stripe-trigger";
-import { geminiChannel } from "./channels/gemini";
-import { openAiChannel } from "./channels/openai";
-import { anthropicChannel } from "./channels/anthropic";
-import { discordChannel } from "./channels/discord";
-import { slackChannel } from "./channels/slack";
+import { serializeError } from "./errors";
+import {
+  contextDelta,
+  toJsonSafe,
+  type ExecutionOutput,
+  type ExecutionStepLog,
+} from "./execution-output";
+import { toJsonRecord, type WorkflowDagSnapshot } from "./dag";
+
+const persistExecutionOutput = async ({
+  inngestEventId,
+  status,
+  output,
+  error,
+  errorStack,
+  completed,
+}: {
+  inngestEventId: string;
+  status: ExecutionStatus;
+  output: ExecutionOutput;
+  error?: string;
+  errorStack?: string;
+  completed?: boolean;
+}) => {
+  await prisma.execution.updateMany({
+    where: { inngestEventId },
+    data: {
+      status,
+      output: toJsonSafe(output) as object,
+      error: error ?? null,
+      errorStack: errorStack ?? null,
+      ...(completed ? { completedAt: new Date() } : {}),
+    },
+  });
+};
 
 export const executeWorkflow = inngest.createFunction(
-  { 
+  {
     id: "execute-workflow",
     retries: process.env.NODE_ENV === "production" ? 3 : 0,
-    onFailure: async ({ event, step }) => {
-      return prisma.execution.update({
-        where: { inngestEventId: event.data.event.id },
+    onFailure: async ({ event }) => {
+      const failedEventId = event.data.event.id;
+      const { message, stack } = serializeError(event.data.error);
+
+      await prisma.execution.updateMany({
+        where: { inngestEventId: failedEventId },
         data: {
           status: ExecutionStatus.FAILED,
-          error: event.data.error.message,
-          errorStack: event.data.error.stack,
+          error: message,
+          errorStack: stack,
+          completedAt: new Date(),
         },
       });
     },
   },
-  { 
+  {
     event: "workflows/execute.workflow",
-    channels: [
-      httpRequestChannel(),
-      manualTriggerChannel(),
-      googleFormTriggerChannel(),
-      stripeTriggerChannel(),
-      geminiChannel(),
-      openAiChannel(),
-      anthropicChannel(),
-      discordChannel(),
-      slackChannel(),
-    ],
   },
   async ({ event, step, publish }) => {
     const inngestEventId = event.id;
-    const workflowId = event.data.workflowId;
+    const workflowId = event.data.workflowId as string | undefined;
 
     if (!inngestEventId || !workflowId) {
       throw new NonRetriableError("Event ID or workflow ID is missing");
@@ -56,58 +75,133 @@ export const executeWorkflow = inngest.createFunction(
         data: {
           workflowId,
           inngestEventId,
+          status: ExecutionStatus.RUNNING,
         },
       });
     });
 
-    const sortedNodes = await step.run("prepare-workflow", async () => {
-      const workflow = await prisma.workflow.findUniqueOrThrow({
-        where: { id: workflowId },
-        include: {
-          nodes: true,
-          connections: true,
-        },
-      });
+    const { sortedNodes, userId } = await step.run(
+      "prepare-workflow",
+      async () => {
+        const snapshot = event.data.dag as WorkflowDagSnapshot | undefined;
 
-      return topologicalSort(workflow.nodes, workflow.connections);
-    });
+        if (snapshot && Array.isArray(snapshot.nodes) && snapshot.userId) {
+          return {
+            userId: snapshot.userId,
+            sortedNodes: topologicalSort(snapshot.nodes, snapshot.connections),
+          };
+        }
 
-    const userId = await step.run("find-user-id", async () => {
-      const workflow = await prisma.workflow.findUniqueOrThrow({
-        where: { id: workflowId },
-        select: {
-          userId: true,
-        },
-      });
+        const workflow = await prisma.workflow.findUniqueOrThrow({
+          where: { id: workflowId },
+          include: {
+            nodes: true,
+            connections: true,
+          },
+        });
 
-      return workflow.userId;
-    });
+        return {
+          userId: workflow.userId,
+          sortedNodes: topologicalSort(
+            workflow.nodes.map((node) => ({
+              id: node.id,
+              name: node.name,
+              type: node.type,
+              data: toJsonRecord(node.data),
+            })),
+            workflow.connections,
+          ),
+        };
+      },
+    );
 
-    // Initialize context with any initial data from the trigger
-    let context = event.data.initialData || {};
+    let context: Record<string, unknown> =
+      (event.data.initialData as Record<string, unknown> | undefined) || {};
+    const steps: ExecutionStepLog[] = [];
 
-    // Execute each node
     for (const node of sortedNodes) {
-      const executor = getExecutor(node.type as NodeType);
-      context = await executor({
-        data: node.data as Record<string, unknown>,
-        nodeId: node.id,
-        userId,
-        context,
-        step,
-        publish,
-      });
+      if (node.type === NodeType.INITIAL) {
+        const now = new Date().toISOString();
+        steps.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeType: node.type,
+          status: "SKIPPED",
+          startedAt: now,
+          completedAt: now,
+          durationMs: 0,
+        });
+        continue;
+      }
+
+      const startedAt = new Date();
+      const previousContext = context;
+
+      try {
+        const executor = getExecutor(node.type);
+        context = await executor({
+          data: toJsonRecord(node.data),
+          nodeId: node.id,
+          userId,
+          context,
+          step,
+          publish,
+        });
+
+        const completedAt = new Date();
+        steps.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeType: node.type,
+          status: "SUCCESS",
+          startedAt: startedAt.toISOString(),
+          completedAt: completedAt.toISOString(),
+          durationMs: completedAt.getTime() - startedAt.getTime(),
+          output: contextDelta(previousContext, context),
+        });
+
+        await step.run(`checkpoint-${node.id}`, async () => {
+          await persistExecutionOutput({
+            inngestEventId,
+            status: ExecutionStatus.RUNNING,
+            output: { result: context, steps },
+          });
+        });
+      } catch (error) {
+        const completedAt = new Date();
+        const { message, stack } = serializeError(error);
+
+        steps.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeType: node.type,
+          status: "FAILED",
+          startedAt: startedAt.toISOString(),
+          completedAt: completedAt.toISOString(),
+          durationMs: completedAt.getTime() - startedAt.getTime(),
+          error: message,
+        });
+
+        await persistExecutionOutput({
+          inngestEventId,
+          status: ExecutionStatus.FAILED,
+          output: { result: context, steps },
+          error: message,
+          errorStack: stack,
+          completed: true,
+        });
+
+        throw error;
+      }
     }
 
-    await step.run("update-execution", async () => {
-      return prisma.execution.update({
-        where: { inngestEventId, workflowId },
-        data: {
-          status: ExecutionStatus.SUCCESS,
-          completedAt: new Date(),
-          output: context,
-        },
-      })
+    await step.run("complete-execution", async () => {
+      await persistExecutionOutput({
+        inngestEventId,
+        status: ExecutionStatus.SUCCESS,
+        output: { result: context, steps },
+        completed: true,
+      });
     });
 
     return {

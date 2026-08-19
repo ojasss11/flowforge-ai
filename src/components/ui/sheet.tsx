@@ -69,6 +69,18 @@ function SheetContent({
             "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t",
           className
         )}
+        onEscapeKeyDown={(event) => {
+          event.stopPropagation();
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Backspace" ||
+            event.key === "Delete" ||
+            event.key === "Escape"
+          ) {
+            event.stopPropagation();
+          }
+        }}
         {...props}
       >
         {children}

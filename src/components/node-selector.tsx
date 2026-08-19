@@ -2,12 +2,11 @@
 
 import { createId } from "@paralleldrive/cuid2";
 import { useReactFlow } from "@xyflow/react";
-import {
-  GlobeIcon,
-  MousePointerIcon,
-} from "lucide-react";
-import { useCallback } from "react";
+import { SearchIcon } from "lucide-react";
+import { useCallback, useMemo, useState, memo } from "react";
 import { toast } from "sonner";
+import { useSetAtom } from "jotai";
+import { editorIsDirtyAtom } from "@/features/editor/store/atoms";
 import {
   Sheet,
   SheetContent,
@@ -16,219 +15,238 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  NODE_CATEGORIES,
+  type NodeCatalogItem,
+  type NodeCategory,
+  getNodesByCategory,
+  nodeCatalogList,
+} from "@/config/node-catalog";
 import { NodeType } from "@/generated/prisma";
-import { Separator } from "./ui/separator";
-
-export type NodeTypeOption = {
-  type: NodeType;
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }> | string;
-};
-
-const triggerNodes: NodeTypeOption[] = [
-  {
-    type: NodeType.MANUAL_TRIGGER,
-    label: "Trigger manually",
-    description: "Runs the flow on clicking a button. Good for getting started quickly",
-    icon: MousePointerIcon,
-  },
-  {
-    type: NodeType.GOOGLE_FORM_TRIGGER,
-    label: "Google Form",
-    description: "Runs the flow when a Google Form is submitted",
-    icon: "/logos/googleform.svg",
-  },
-  {
-    type: NodeType.STRIPE_TRIGGER,
-    label: "Stripe Event",
-    description: "Runs the flow when a Stripe Event is captured",
-    icon: "/logos/stripe.svg",
-  },
-];
-
-const executionNodes: NodeTypeOption[] = [
-  {
-    type: NodeType.HTTP_REQUEST,
-    label: "HTTP Request",
-    description: "Makes an HTTP request",
-    icon: GlobeIcon,
-  },
-  {
-    type: NodeType.GEMINI,
-    label: "Gemini",
-    description: "Uses Google Gemini to generate text",
-    icon: "/logos/gemini.svg",
-  },
-  {
-    type: NodeType.OPENAI,
-    label: "OpenAI",
-    description: "Uses OpenAI to generate text",
-    icon: "/logos/openai.svg",
-  },
-  {
-    type: NodeType.ANTHROPIC,
-    label: "Anthropic",
-    description: "Uses Anthropic to generate text",
-    icon: "/logos/anthropic.svg",
-  },
-  {
-    type: NodeType.DISCORD,
-    label: "Discord",
-    description: "Send a message to Discord",
-    icon: "/logos/discord.svg",
-  },
-  {
-    type: NodeType.SLACK,
-    label: "Slack",
-    description: "Send a message to Slack",
-    icon: "/logos/slack.svg",
-  },
-];
-
+import { cn } from "@/lib/utils";
 
 interface NodeSelectorProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
+}
+
+const NodeIcon = ({
+  item,
+  className,
+}: {
+  item: NodeCatalogItem;
+  className?: string;
+}) => {
+  const Icon = item.icon;
+
+  if (typeof Icon === "string") {
+    return (
+      <img
+        src={Icon}
+        alt=""
+        className={cn("size-5 object-contain rounded-sm", className)}
+      />
+    );
+  }
+
+  return <Icon className={cn("size-5", className)} />;
 };
 
-export function NodeSelector({
+const NodeOptionButton = ({
+  item,
+  onSelect,
+}: {
+  item: NodeCatalogItem;
+  onSelect: (item: NodeCatalogItem) => void;
+}) => {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item)}
+      className="flex w-full items-center gap-4 rounded-md border-l-2 border-transparent px-4 py-3 text-left hover:border-l-primary hover:bg-accent/50"
+    >
+      <NodeIcon item={item} />
+      <div className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{item.label}</span>
+        <span className="block text-xs text-muted-foreground">
+          {item.description}
+        </span>
+      </div>
+    </button>
+  );
+};
+
+const matchesQuery = (item: NodeCatalogItem, query: string) => {
+  const haystack = `${item.label} ${item.description} ${item.type}`.toLowerCase();
+  return haystack.includes(query);
+};
+
+export const NodeSelector = memo(function NodeSelector({
   open,
   onOpenChange,
-  children
+  children,
 }: NodeSelectorProps) {
   const { setNodes, getNodes, screenToFlowPosition } = useReactFlow();
+  const setDirty = useSetAtom(editorIsDirtyAtom);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<NodeCategory>("triggers");
 
-  const handleNodeSelect = useCallback((selection: NodeTypeOption) => {
-    // Check if trying to add a manual trigger when one already exists
-    if (selection.type === NodeType.MANUAL_TRIGGER) {
-      const nodes = getNodes();
-      const hasManualTrigger = nodes.some(
-        (node) => node.type === NodeType.MANUAL_TRIGGER,
-      );
+  const normalizedQuery = query.trim().toLowerCase();
 
-      if (hasManualTrigger) {
-        toast.error("Only one manual trigger is allowed per workflow");
-        return;
-      }
+  const filteredByCategory = useMemo(() => {
+    const nodes = getNodesByCategory(category);
+    if (!normalizedQuery) {
+      return nodes;
     }
+    return nodes.filter((item) => matchesQuery(item, normalizedQuery));
+  }, [category, normalizedQuery]);
 
-    setNodes((nodes) => {
-      const hasInitialTrigger = nodes.some(
-        (node) => node.type === NodeType.INITIAL,
-      );
+  const searchResults = useMemo(() => {
+    if (!normalizedQuery) {
+      return [];
+    }
+    return nodeCatalogList.filter((item) => matchesQuery(item, normalizedQuery));
+  }, [normalizedQuery]);
 
-      const centerX = window.innerWidth / 2;
-      const centerY = window.innerHeight / 2;
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        setQuery("");
+        setCategory("triggers");
+      }
+      onOpenChange(nextOpen);
+    },
+    [onOpenChange],
+  );
 
-      const flowPosition = screenToFlowPosition({
-        x: centerX + (Math.random() - 0.5) * 200,
-        y: centerY + (Math.random() - 0.5) * 200,
+  const handleNodeSelect = useCallback(
+    (selection: NodeCatalogItem) => {
+      if (selection.type === NodeType.MANUAL_TRIGGER) {
+        const hasManualTrigger = getNodes().some(
+          (node) => node.type === NodeType.MANUAL_TRIGGER,
+        );
+
+        if (hasManualTrigger) {
+          toast.error("Only one manual trigger is allowed per workflow");
+          return;
+        }
+      }
+
+      setNodes((nodes) => {
+        const hasInitialTrigger = nodes.some(
+          (node) => node.type === NodeType.INITIAL,
+        );
+
+        const flowPosition = screenToFlowPosition({
+          x: window.innerWidth / 2 + (Math.random() - 0.5) * 200,
+          y: window.innerHeight / 2 + (Math.random() - 0.5) * 200,
+        });
+
+        const newNode = {
+          id: createId(),
+          data: {},
+          position: flowPosition,
+          type: selection.type,
+        };
+
+        if (hasInitialTrigger) {
+          return [newNode];
+        }
+
+        return [...nodes, newNode];
       });
 
-      const newNode = {
-        id: createId(),
-        data: {},
-        position: flowPosition,
-        type: selection.type,
-      };
-
-      if (hasInitialTrigger) {
-        return [newNode];
-      }
-
-      return [...nodes, newNode];
-    });
-
-    onOpenChange(false);
-  }, [
-    setNodes,
-    getNodes,
-    onOpenChange,
-    screenToFlowPosition,
-  ]);
+      setQuery("");
+      setCategory("triggers");
+      setDirty(true);
+      onOpenChange(false);
+    },
+    [getNodes, onOpenChange, screenToFlowPosition, setDirty, setNodes],
+  );
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>{children}</SheetTrigger>
-      <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
-        <SheetHeader>
-          <SheetTitle>
-            What triggers this workflow?
-          </SheetTitle>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+        <SheetHeader className="border-b px-6 py-4">
+          <SheetTitle>Add a node</SheetTitle>
           <SheetDescription>
-            A trigger is a step that starts your workflow.
+            Choose a trigger, AI model, or action to add to the canvas.
           </SheetDescription>
         </SheetHeader>
-        <div>
-          {triggerNodes.map((nodeType) => {
-            const Icon = nodeType.icon;
 
-            return (
-              <div
-                key={nodeType.type}
-                className="w-full justify-start h-auto py-5 px-4 rounded-none cursor-pointer border-l-2 border-transparent hover:border-l-primary"
-                onClick={() => handleNodeSelect(nodeType)}
-              >
-                <div className="flex items-center gap-6 w-full overflow-hidden">
-                  {typeof Icon === "string" ? (
-                    <img
-                      src={Icon}
-                      alt={nodeType.label}
-                      className="size-5 object-contain rounded-sm"
-                    />
-                  ) : (
-                    <Icon className="size-5" />
-                  )}
-                  <div className="flex flex-col items-start text-left">
-                    <span className="font-medium text-sm">
-                      {nodeType.label}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {nodeType.description}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+        <div className="px-6 py-3">
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search nodes..."
+              className="pl-8"
+              aria-label="Search nodes"
+            />
+          </div>
         </div>
-        <Separator />
-        <div>
-          {executionNodes.map((nodeType) => {
-            const Icon = nodeType.icon;
 
-            return (
-              <div
-                key={nodeType.type}
-                className="w-full justify-start h-auto py-5 px-4 rounded-none cursor-pointer border-l-2 border-transparent hover:border-l-primary"
-                onClick={() => handleNodeSelect(nodeType)}
+        {normalizedQuery ? (
+          <ScrollArea className="flex-1">
+            <div className="px-2 pb-4">
+              {searchResults.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  No nodes match “{query.trim()}”.
+                </p>
+              ) : (
+                searchResults.map((item) => (
+                  <NodeOptionButton
+                    key={item.type}
+                    item={item}
+                    onSelect={handleNodeSelect}
+                  />
+                ))
+              )}
+            </div>
+          </ScrollArea>
+        ) : (
+          <Tabs
+            value={category}
+            onValueChange={(value) => setCategory(value as NodeCategory)}
+            className="flex min-h-0 flex-1 flex-col gap-0"
+          >
+            <TabsList className="mx-6 grid h-auto w-auto grid-cols-3">
+              {NODE_CATEGORIES.map((item) => (
+                <TabsTrigger key={item.id} value={item.id} className="text-xs sm:text-sm">
+                  {item.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {NODE_CATEGORIES.map((item) => (
+              <TabsContent
+                key={item.id}
+                value={item.id}
+                className="mt-0 min-h-0 flex-1"
               >
-                <div className="flex items-center gap-6 w-full overflow-hidden">
-                  {typeof Icon === "string" ? (
-                    <img
-                      src={Icon}
-                      alt={nodeType.label}
-                      className="size-5 object-contain rounded-sm"
-                    />
-                  ) : (
-                    <Icon className="size-5" />
-                  )}
-                  <div className="flex flex-col items-start text-left">
-                    <span className="font-medium text-sm">
-                      {nodeType.label}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {nodeType.description}
-                    </span>
+                <ScrollArea className="h-full">
+                  <div className="px-2 pb-4">
+                    {(item.id === category ? filteredByCategory : getNodesByCategory(item.id)).map(
+                      (node) => (
+                        <NodeOptionButton
+                          key={node.type}
+                          item={node}
+                          onSelect={handleNodeSelect}
+                        />
+                      ),
+                    )}
                   </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+                </ScrollArea>
+              </TabsContent>
+            ))}
+          </Tabs>
+        )}
       </SheetContent>
     </Sheet>
   );
-};
+});

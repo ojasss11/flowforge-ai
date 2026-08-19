@@ -3,6 +3,7 @@
 import { getSubscriptionToken, type Realtime } from "@inngest/realtime";
 import { googleFormTriggerChannel } from "@/inngest/channels/google-form-trigger";
 import { inngest } from "@/inngest/client";
+import { requireUserId } from "@/lib/auth-utils";
 
 export type GoogleFormTriggerToken = Realtime.Token<
   typeof googleFormTriggerChannel,
@@ -10,8 +11,10 @@ export type GoogleFormTriggerToken = Realtime.Token<
 >;
 
 export async function fetchGoogleFormTriggerRealtimeToken(): Promise<GoogleFormTriggerToken> {
+  const userId = await requireUserId();
+
   const token = await getSubscriptionToken(inngest, {
-    channel: googleFormTriggerChannel(),
+    channel: googleFormTriggerChannel(userId),
     topics: ["status"],
   });
 

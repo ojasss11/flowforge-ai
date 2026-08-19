@@ -11,15 +11,18 @@ export const AddNodeButton = memo(() => {
   return (
     <NodeSelector open={selectorOpen} onOpenChange={setSelectorOpen}>
       <Button
+        type="button"
         onClick={() => setSelectorOpen(true)}
         size="icon"
         variant="outline"
         className="bg-background"
+        aria-label="Add node"
+        title="Add node"
       >
         <PlusIcon />
       </Button>
     </NodeSelector>
-  )
+  );
 });
 
 AddNodeButton.displayName = "AddNodeButton";

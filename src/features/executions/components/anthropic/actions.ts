@@ -3,6 +3,7 @@
 import { getSubscriptionToken, type Realtime } from "@inngest/realtime";
 import { anthropicChannel } from "@/inngest/channels/anthropic";
 import { inngest } from "@/inngest/client";
+import { requireUserId } from "@/lib/auth-utils";
 
 export type AnthropicToken = Realtime.Token<
   typeof anthropicChannel,
@@ -10,8 +11,10 @@ export type AnthropicToken = Realtime.Token<
 >;
 
 export async function fetchAnthropicRealtimeToken(): Promise<AnthropicToken> {
+  const userId = await requireUserId();
+
   const token = await getSubscriptionToken(inngest, {
-    channel: anthropicChannel(),
+    channel: anthropicChannel(userId),
     topics: ["status"],
   });
 

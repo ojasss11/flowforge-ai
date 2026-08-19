@@ -2,7 +2,7 @@
 
 import { NodeToolbar, Position } from "@xyflow/react";
 import { SettingsIcon, TrashIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { Button } from "./ui/button";
 
 interface WorkflowNodeProps {
@@ -12,9 +12,9 @@ interface WorkflowNodeProps {
   onSettings?: () => void;
   name?: string;
   description?: string;
-};
+}
 
-export function WorkflowNode({
+export const WorkflowNode = memo(function WorkflowNode({
   children,
   showToolbar = true,
   onDelete,
@@ -24,33 +24,31 @@ export function WorkflowNode({
 }: WorkflowNodeProps) {
   return (
     <>
-      {showToolbar && (
+      {showToolbar ? (
         <NodeToolbar>
-          <Button size="sm" variant="ghost" onClick={onSettings}>
+          <Button type="button" size="sm" variant="ghost" onClick={onSettings}>
             <SettingsIcon className="size-4" />
           </Button>
-          <Button size="sm" variant="ghost" onClick={onDelete}>
+          <Button type="button" size="sm" variant="ghost" onClick={onDelete}>
             <TrashIcon className="size-4" />
           </Button>
         </NodeToolbar>
-      )}
+      ) : null}
       {children}
-      {name && (
+      {name ? (
         <NodeToolbar
           position={Position.Bottom}
           isVisible
           className="max-w-[200px] text-center"
         >
-          <p className="font-medium">
-            {name}
-          </p>
-          {description && (
-            <p className="text-muted-foreground truncate text-sm">
+          <p className="font-medium">{name}</p>
+          {description ? (
+            <p className="truncate text-sm text-muted-foreground">
               {description}
             </p>
-          )}
+          ) : null}
         </NodeToolbar>
-      )}
+      ) : null}
     </>
   );
-};
+});

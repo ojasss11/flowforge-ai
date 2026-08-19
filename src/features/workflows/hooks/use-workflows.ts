@@ -36,6 +36,26 @@ export const useCreateWorkflow = () => {
 };
 
 /**
+ * Hook to create a new workflow from a starter template
+ */
+export const useCreateWorkflowFromTemplate = () => {
+  const queryClient = useQueryClient();
+  const trpc = useTRPC();
+
+  return useMutation(
+    trpc.workflows.createFromTemplate.mutationOptions({
+      onSuccess: (data) => {
+        toast.success(`Template "${data.name}" added`);
+        queryClient.invalidateQueries(trpc.workflows.getMany.queryOptions({}));
+      },
+      onError: (error) => {
+        toast.error(`Failed to create workflow: ${error.message}`);
+      },
+    }),
+  );
+};
+
+/**
  * Hook to remove a workflow
  */
 export const useRemoveWorkflow = () => {
@@ -73,7 +93,6 @@ export const useUpdateWorkflowName = () => {
   return useMutation(
     trpc.workflows.updateName.mutationOptions({
       onSuccess: (data) => {
-        toast.success(`Workflow "${data.name}" updated`);
         queryClient.invalidateQueries(
           trpc.workflows.getMany.queryOptions({}),
         );

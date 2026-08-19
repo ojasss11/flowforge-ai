@@ -6,6 +6,7 @@ import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
   dsn: "https://f1a2853e6bb4b74c72976cd5c3b37dd9@o4507629901053952.ingest.de.sentry.io/4510150041337936",
+  enabled: process.env.NODE_ENV !== "development",
 
   integrations: [
     // Add the Vercel AI SDK integration to sentry.server.config.ts

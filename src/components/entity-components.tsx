@@ -30,6 +30,7 @@ type EntityHeaderProps = {
   newButtonLabel?: string;
   disabled?: boolean;
   isCreating?: boolean;
+  actions?: React.ReactNode;
 } & (
   | { onNew: () => void; newButtonHref?: never }
   | { newButtonHref: string; onNew?: never }
@@ -44,6 +45,7 @@ export const EntityHeader = ({
   newButtonLabel,
   disabled,
   isCreating,
+  actions,
 }: EntityHeaderProps) => {
   return (
     <div className="flex flex-row items-center justify-between gap-x-4">
@@ -55,27 +57,30 @@ export const EntityHeader = ({
           </p>
         )}
       </div>
-      {onNew && !newButtonHref && (
-        <Button 
-          disabled={isCreating || disabled} 
-          size="sm" 
-          onClick={onNew}
-        >
-          <PlusIcon className="size-4" />
-          {newButtonLabel}
-        </Button>
-      )}
-      {newButtonHref && !onNew && (
-        <Button 
-          size="sm" 
-          asChild
-        >
-          <Link href={newButtonHref} prefetch>
+      <div className="flex items-center gap-x-2">
+        {actions}
+        {onNew && !newButtonHref && (
+          <Button 
+            disabled={isCreating || disabled} 
+            size="sm" 
+            onClick={onNew}
+          >
             <PlusIcon className="size-4" />
             {newButtonLabel}
-          </Link>
-        </Button>
-      )}
+          </Button>
+        )}
+        {newButtonHref && !onNew && (
+          <Button 
+            size="sm" 
+            asChild
+          >
+            <Link href={newButtonHref} prefetch>
+              <PlusIcon className="size-4" />
+              {newButtonLabel}
+            </Link>
+          </Button>
+        )}
+      </div>
     </div>
   );
 };
@@ -208,11 +213,17 @@ export const ErrorView = ({
 
 interface EmptyViewProps extends StateViewProps {
   onNew?: () => void;
+  title?: string;
+  newButtonLabel?: string;
+  actions?: React.ReactNode;
 };
 
 export const EmptyView = ({
   message,
-  onNew
+  onNew,
+  title = "No items",
+  newButtonLabel = "Add item",
+  actions,
 }: EmptyViewProps) => {
   return (
     <Empty className="border border-dashed bg-white">
@@ -222,18 +233,23 @@ export const EmptyView = ({
         </EmptyMedia>
       </EmptyHeader>
       <EmptyTitle>
-        No items
+        {title}
       </EmptyTitle>
       {!!message && (
         <EmptyDescription>
           {message}
         </EmptyDescription>
       )}
-      {!!onNew && (
+      {(!!onNew || !!actions) && (
         <EmptyContent>
-          <Button onClick={onNew}>
-            Add item
-          </Button>
+          <div className="flex flex-col items-center gap-2 sm:flex-row">
+            {!!onNew && (
+              <Button onClick={onNew}>
+                {newButtonLabel}
+              </Button>
+            )}
+            {actions}
+          </div>
         </EmptyContent>
       )}
     </Empty>
@@ -286,6 +302,7 @@ interface EntityItemProps {
   onRemove?: () => void | Promise<void>;
   isRemoving?: boolean;
   className?: string;
+  onMouseEnter?: () => void;
 };
 
 export const EntityItem = ({
@@ -297,6 +314,7 @@ export const EntityItem = ({
   onRemove,
   isRemoving,
   className,
+  onMouseEnter,
 }: EntityItemProps) => {
   const handleRemove = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -312,57 +330,60 @@ export const EntityItem = ({
   }
 
   return (
-    <Link href={href} prefetch>
+    <div className="relative">
       <Card
+        asChild
         className={cn(
-          "p-4 shadow-none hover:shadow cursor-pointer",
-          isRemoving && "opacity-50 cursor-not-allowed",
+          "p-4 shadow-none hover:shadow",
+          isRemoving && "opacity-50",
           className,
         )}
       >
-        <CardContent className="flex flex-row items-center justify-between p-0">
-          <div className="flex items-center gap-3">
-            {image}
-            <div>
-              <CardTitle className="text-base font-medium">
-                {title}
-              </CardTitle>
-              {!!subtitle && (
-                <CardDescription className="text-xs">
-                  {subtitle}
-                </CardDescription>
-              )}
+        <Link
+          href={href}
+          prefetch={true}
+          onMouseEnter={onMouseEnter}
+          onFocus={onMouseEnter}
+        >
+          <CardContent className="flex flex-row items-center justify-between p-0 pr-10">
+            <div className="flex items-center gap-3">
+              {image}
+              <div>
+                <CardTitle className="text-base font-medium">
+                  {title}
+                </CardTitle>
+                {!!subtitle && (
+                  <CardDescription className="text-xs">
+                    {subtitle}
+                  </CardDescription>
+                )}
+              </div>
             </div>
-          </div>
-          {(actions || onRemove) && (
-            <div className="flex gap-x-4 items-center">
-              {actions}
-              {onRemove && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={(e) => e.stopPropagation()} 
-                    >
-                      <MoreVerticalIcon className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <DropdownMenuItem onClick={handleRemove}>
-                      <TrashIcon className="size-4" />
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
-          )}
-        </CardContent>
+          </CardContent>
+        </Link>
       </Card>
-    </Link>
+      {(actions || onRemove) && (
+        <div className="absolute top-1/2 right-4 z-10 -translate-y-1/2">
+          <div className="flex items-center gap-x-4">
+            {actions}
+            {onRemove && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="icon" variant="ghost">
+                    <MoreVerticalIcon className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={handleRemove}>
+                    <TrashIcon className="size-4" />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   )
 };

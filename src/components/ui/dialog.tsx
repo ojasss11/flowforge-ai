@@ -50,6 +50,8 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onEscapeKeyDown,
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -64,6 +66,20 @@ function DialogContent({
           className
         )}
         {...props}
+        onEscapeKeyDown={(event) => {
+          event.stopPropagation();
+          onEscapeKeyDown?.(event);
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Backspace" ||
+            event.key === "Delete" ||
+            event.key === "Escape"
+          ) {
+            event.stopPropagation();
+          }
+          onKeyDown?.(event);
+        }}
       >
         {children}
         {showCloseButton && (

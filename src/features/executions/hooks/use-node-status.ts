@@ -8,6 +8,24 @@ interface UseNodeStatusOptions {
   channel: string;
   topic: string;
   refreshToken: () => Promise<Realtime.Subscribe.Token>;
+}
+
+const normalizeStatus = (status: unknown): NodeStatus | null => {
+  if (status === "loading" || status === "running") {
+    return "loading";
+  }
+  if (status === "success" || status === "completed") {
+    return "success";
+  }
+  if (status === "error" || status === "failed") {
+    return "error";
+  }
+  return null;
+};
+
+const messageTime = (createdAt: unknown, index: number) => {
+  const parsed = new Date(String(createdAt ?? "")).getTime();
+  return Number.isFinite(parsed) ? parsed : index;
 };
 
 export function useNodeStatus({
@@ -28,28 +46,42 @@ export function useNodeStatus({
       return;
     }
 
-    // Find the latest message for this node
-    const latestMessage = data
+    const messages = data
+      .map((msg, index) => ({ msg, index }))
       .filter(
-        (msg) => 
+        ({ msg }) =>
           msg.kind === "data" &&
-          msg.channel === channel &&
+          // Channels are scoped per user (`<name>/<userId>`).
+          (msg.channel === channel || msg.channel?.startsWith(`${channel}/`)) &&
           msg.topic === topic &&
           msg.data.nodeId === nodeId,
       )
       .sort((a, b) => {
-        if (a.kind === "data" && b.kind === "data") {
-          return (
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
+        if (a.msg.kind !== "data" || b.msg.kind !== "data") {
+          return a.index - b.index;
         }
-        return 0;
-      })[0];
 
-    if (latestMessage?.kind === "data") {
-      setStatus(latestMessage.data.status as NodeStatus);
+        const delta =
+          messageTime(a.msg.createdAt, a.index) -
+          messageTime(b.msg.createdAt, b.index);
+
+        return delta !== 0 ? delta : a.index - b.index;
+      });
+
+    if (messages.length === 0) {
+      return;
+    }
+
+    const latest = messages[messages.length - 1]?.msg;
+    if (latest?.kind !== "data") {
+      return;
+    }
+
+    const nextStatus = normalizeStatus(latest.data.status);
+    if (nextStatus) {
+      setStatus(nextStatus);
     }
   }, [data, nodeId, channel, topic]);
 
   return status;
-};
+}

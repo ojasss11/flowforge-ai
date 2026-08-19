@@ -13,12 +13,15 @@ import {
   LoadingView
 } from "@/components/entity-components";
 import { useCreateWorkflow, useRemoveWorkflow, useSuspenseWorkflows } from "../hooks/use-workflows"
-import { useUpgradeModal } from "@/hooks/use-upgrade-modal";
 import { useRouter } from "next/navigation";
 import { useWorkflowsParams } from "../hooks/use-workflows-params";
 import { useEntitySearch } from "@/hooks/use-entity-search";
 import type { Workflow } from "@/generated/prisma";
 import { WorkflowIcon } from "lucide-react";
+import { useTRPC } from "@/trpc/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
+import { UseTemplateButton } from "./workflow-templates";
 
 export const WorkflowsSearch = () => {
   const [params, setParams] = useWorkflowsParams();
@@ -52,31 +55,25 @@ export const WorkflowsList = () => {
 export const WorkflowsHeader = ({ disabled }: { disabled?: boolean }) => {
   const router = useRouter();
   const createWorkflow = useCreateWorkflow();
-  const { handleError, modal } = useUpgradeModal();
 
   const handleCreate = () => {
     createWorkflow.mutate(undefined, {
       onSuccess: (data) => {
         router.push(`/workflows/${data.id}`);
       },
-      onError: (error) => {
-        handleError(error);
-      },
     });
-  }
+  };
 
   return (
-    <>
-      {modal}
-      <EntityHeader
-        title="Workflows"
-        description="Create and manage your workflows"
-        onNew={handleCreate}
-        newButtonLabel="New workflow"
-        disabled={disabled}
-        isCreating={createWorkflow.isPending}
-      />
-    </>
+    <EntityHeader
+      title="Workflows"
+      description="Create and manage your workflows"
+      onNew={handleCreate}
+      newButtonLabel="New workflow"
+      disabled={disabled}
+      isCreating={createWorkflow.isPending}
+      actions={<UseTemplateButton />}
+    />
   );
 };
 
@@ -121,27 +118,23 @@ export const WorkflowsError = () => {
 export const WorkflowsEmpty = () => {
   const router = useRouter();
   const createWorkflow = useCreateWorkflow();
-  const { handleError, modal } = useUpgradeModal();
 
   const handleCreate = () => {
     createWorkflow.mutate(undefined, {
-      onError: (error) => {
-        handleError(error);
-      },
       onSuccess: (data) => {
         router.push(`/workflows/${data.id}`);
-      }
+      },
     });
   };
 
   return (
-    <>
-      {modal}
-      <EmptyView
-        onNew={handleCreate}
-        message="You haven't created any workflows yet. Get started by creating your first workflow"
-      />
-    </>
+    <EmptyView
+      onNew={handleCreate}
+      title="No workflows yet"
+      newButtonLabel="New workflow"
+      message="Start from scratch, or drop in a ready-made template you can run right away."
+      actions={<UseTemplateButton variant="outline" />}
+    />
   );
 };
 
@@ -151,15 +144,30 @@ export const WorkflowItem = ({
   data: Workflow
 }) => {
   const removeWorkflow = useRemoveWorkflow();
+  const trpcUtils = useTRPC();
+  const queryClient = useQueryClient();
+  const didPrefetch = useRef(false);
 
   const handleRemove = () => {
     removeWorkflow.mutate({ id: data.id });
   }
 
+  const handlePrefetch = () => {
+    if (didPrefetch.current) {
+      return;
+    }
+
+    didPrefetch.current = true;
+    void queryClient.prefetchQuery(
+      trpcUtils.workflows.getOne.queryOptions({ id: data.id }),
+    );
+  };
+
   return (
     <EntityItem
       href={`/workflows/${data.id}`}
       title={data.name}
+      onMouseEnter={handlePrefetch}
       subtitle={
         <>
           Updated {formatDistanceToNow(data.updatedAt, { addSuffix: true })}{" "}

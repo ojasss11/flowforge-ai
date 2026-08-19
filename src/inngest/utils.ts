@@ -1,61 +1,102 @@
-import { Connection, Node } from "@/generated/prisma";
+import { createId } from "@paralleldrive/cuid2";
+import prisma from "@/lib/db";
 import toposort from "toposort";
 import { inngest } from "./client";
-import { createId } from "@paralleldrive/cuid2";
+import {
+  toJsonRecord,
+  type WorkflowDagConnection,
+  type WorkflowDagNode,
+  type WorkflowDagSnapshot,
+} from "./dag";
 
-export const topologicalSort = (
-  nodes: Node[],
-  connections: Connection[],
-): Node[] => {
-  // If no connections, return node as-is (they're all independent)
-  if (connections.length === 0) {
+export const topologicalSort = <
+  N extends { id: string },
+  C extends { fromNodeId: string; toNodeId: string },
+>(
+  nodes: N[],
+  connections: C[],
+): N[] => {
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+
+  const edges: [string, string][] = connections
+    .filter(
+      (connection) =>
+        nodeMap.has(connection.fromNodeId) &&
+        nodeMap.has(connection.toNodeId) &&
+        connection.fromNodeId !== connection.toNodeId,
+    )
+    .map((connection) => [connection.fromNodeId, connection.toNodeId]);
+
+  if (edges.length === 0) {
     return nodes;
   }
 
-  // Create edges array for toposort
-  const edges: [string, string][] = connections.map((conn) => [
-    conn.fromNodeId,
-    conn.toNodeId,
-  ]);
+  const connectedIds = new Set(edges.flat());
+  const isolated = nodes.filter((node) => !connectedIds.has(node.id));
 
-  // Add nodes with no connections as self-edges to ensure they're included
-  const connectedNodeIds = new Set<string>();
-  for (const conn of connections) {
-    connectedNodeIds.add(conn.fromNodeId);
-    connectedNodeIds.add(conn.toNodeId);
-  }
-
-  for (const node of nodes) {
-    if (!connectedNodeIds.has(node.id)) {
-      edges.push([node.id, node.id]);
-    }
-  }
-
-  // Perform topological sort
-  let sortedNodeIds: string[];
+  let sortedIds: string[];
   try {
-    sortedNodeIds = toposort(edges);
-    // Remove duplicates (from self-edges)
-    sortedNodeIds = [...new Set(sortedNodeIds)];
+    sortedIds = [...new Set(toposort(edges))];
   } catch (error) {
-    if (error instanceof Error && error.message.includes("Cyclic")) {
+    if (
+      error instanceof Error &&
+      error.message.toLowerCase().includes("cyclic")
+    ) {
       throw new Error("Workflow contains a cycle");
     }
     throw error;
   }
 
-  // Map sorted IDs back to node objects
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  return sortedNodeIds.map((id) => nodeMap.get(id)!).filter(Boolean);
+  const sortedConnected = sortedIds
+    .map((id) => nodeMap.get(id))
+    .filter((node): node is N => Boolean(node));
+
+  return [...isolated, ...sortedConnected];
+};
+
+const snapshotWorkflowDag = async (
+  workflowId: string,
+): Promise<WorkflowDagSnapshot> => {
+  const workflow = await prisma.workflow.findUniqueOrThrow({
+    where: { id: workflowId },
+    include: {
+      nodes: true,
+      connections: true,
+    },
+  });
+
+  return {
+    userId: workflow.userId,
+    nodes: workflow.nodes.map(
+      (node): WorkflowDagNode => ({
+        id: node.id,
+        name: node.name,
+        type: node.type,
+        data: toJsonRecord(node.data),
+      }),
+    ),
+    connections: workflow.connections.map(
+      (connection): WorkflowDagConnection => ({
+        fromNodeId: connection.fromNodeId,
+        toNodeId: connection.toNodeId,
+      }),
+    ),
+  };
 };
 
 export const sendWorkflowExecution = async (data: {
   workflowId: string;
-  [key: string]: any;
+  initialData?: Record<string, unknown>;
 }) => {
+  const dag = await snapshotWorkflowDag(data.workflowId);
+
   return inngest.send({
     name: "workflows/execute.workflow",
-    data,
+    data: {
+      workflowId: data.workflowId,
+      initialData: data.initialData,
+      dag,
+    },
     id: createId(),
   });
 };

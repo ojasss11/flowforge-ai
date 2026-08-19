@@ -1,6 +1,6 @@
 "use client";
 
-import React, { forwardRef, type ReactNode } from "react";
+import React, { forwardRef, memo, type ReactNode } from "react";
 import {
   Handle,
   Position,
@@ -14,30 +14,32 @@ export type PlaceholderNodeProps = Partial<NodeProps> & {
   onClick?: () => void;
 };
 
-export const PlaceholderNode = forwardRef<HTMLDivElement, PlaceholderNodeProps>(
-  ({ children, onClick }, ref) => {
-    return (
-      <BaseNode
-        ref={ref}
-        className="w-auto h-auto border-dashed border-gray-400 bg-card p-4 text-center text-gray-400 shadow-none cursor-pointer hover:border-gray-500 hover:bg-gray-50"
-        onClick={onClick}
-      >
-        {children}
-        <Handle
-          type="target"
-          style={{ visibility: "hidden" }}
-          position={Position.Top}
-          isConnectable={false}
-        />
-        <Handle
-          type="source"
-          style={{ visibility: "hidden" }}
-          position={Position.Bottom}
-          isConnectable={false}
-        />
-      </BaseNode>
-    );
-  },
+export const PlaceholderNode = memo(
+  forwardRef<HTMLDivElement, PlaceholderNodeProps>(
+    ({ children, onClick }, ref) => {
+      return (
+        <BaseNode
+          ref={ref}
+          className="h-auto w-auto cursor-pointer border-dashed border-gray-400 bg-card p-4 text-center text-gray-400 shadow-none hover:border-gray-500 hover:bg-gray-50"
+          onClick={onClick}
+        >
+          {children}
+          <Handle
+            type="target"
+            style={{ visibility: "hidden" }}
+            position={Position.Top}
+            isConnectable={false}
+          />
+          <Handle
+            type="source"
+            style={{ visibility: "hidden" }}
+            position={Position.Bottom}
+            isConnectable={false}
+          />
+        </BaseNode>
+      );
+    },
+  ),
 );
 
 PlaceholderNode.displayName = "PlaceholderNode";

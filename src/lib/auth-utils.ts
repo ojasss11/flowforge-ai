@@ -14,6 +14,22 @@ export const requireAuth = async () => {
   return session;
 };
 
+/**
+ * For server actions that cannot redirect. Realtime subscription tokens are
+ * only ever issued for the caller's own channel.
+ */
+export const requireUserId = async () => {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session?.user) {
+    throw new Error("Unauthorized");
+  }
+
+  return session.user.id;
+};
+
 export const requireUnauth = async () => {
   const session = await auth.api.getSession({
     headers: await headers(),

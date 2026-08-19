@@ -1,18 +1,19 @@
 import prisma from "@/lib/db";
 import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
+import { TRPCError } from "@trpc/server";
 import z from "zod";
-import { PAGINATION } from "@/config/constants";
+import { entityIdSchema, paginationSchema } from "@/lib/validation";
 
 export const executionsRouter = createTRPCRouter({
   getOne: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .query(({ ctx, input }) => {
-      return prisma.execution.findUniqueOrThrow({
-        where: { 
-          id: input.id, 
-          workflow: { 
-            userId: ctx.auth.user.id
-          }
+    .input(z.object({ id: entityIdSchema }))
+    .query(async ({ ctx, input }) => {
+      const execution = await prisma.execution.findFirst({
+        where: {
+          id: input.id,
+          workflow: {
+            userId: ctx.auth.user.id,
+          },
         },
         include: {
           workflow: {
@@ -21,20 +22,20 @@ export const executionsRouter = createTRPCRouter({
               name: true,
             },
           },
-        }
+        },
       });
+
+      if (!execution) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Execution not found",
+        });
+      }
+
+      return execution;
     }),
   getMany: protectedProcedure
-    .input(
-      z.object({
-        page: z.number().default(PAGINATION.DEFAULT_PAGE),
-        pageSize: z
-          .number()
-          .min(PAGINATION.MIN_PAGE_SIZE)
-          .max(PAGINATION.MAX_PAGE_SIZE)
-          .default(PAGINATION.DEFAULT_PAGE_SIZE),
-      })
-    )
+    .input(z.object(paginationSchema))
     .query(async ({ ctx, input }) => {
       const { page, pageSize } = input;
 

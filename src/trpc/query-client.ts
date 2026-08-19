@@ -7,7 +7,8 @@ export function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 30 * 1000,
+        staleTime: 60_000,
+        refetchOnWindowFocus: false,
       },
       dehydrate: {
         serializeData: superjson.serialize,

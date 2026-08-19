@@ -10,7 +10,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CopyIcon } from "lucide-react";
+import { useTRPC } from "@/trpc/client";
+import { useQuery } from "@tanstack/react-query";
+import { CopyIcon, Loader2Icon } from "lucide-react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { generateGoogleFormScript } from "./utils";
@@ -18,117 +20,118 @@ import { generateGoogleFormScript } from "./utils";
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+const copyText = async (value: string, success: string) => {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success(success);
+  } catch {
+    toast.error("Failed to copy");
+  }
 };
 
-export const GoogleFormTriggerDialog = ({
-  open,
-  onOpenChange
-}: Props) => {
+export const GoogleFormTriggerDialog = ({ open, onOpenChange }: Props) => {
   const params = useParams();
   const workflowId = params.workflowId as string;
+  const trpc = useTRPC();
+  const webhookQuery = useQuery({
+    ...trpc.workflows.getWebhookConfig.queryOptions({
+      id: workflowId,
+      kind: "google-form",
+    }),
+    enabled: open && Boolean(workflowId),
+  });
 
-  // Construct the webhook URL
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-  const webhookUrl = 
-    `${baseUrl}/api/webhooks/google-form?workflowId=${workflowId}`;
-
-  const copyToClipboard = async () => {
-    try {
-      await navigator.clipboard.writeText(webhookUrl);
-      toast.success("Webhook URL copied to clipboard");
-    } catch {
-      toast.error("Failed to copy URL");
-    }
-  };
+  const webhookUrl = webhookQuery.data?.url ?? "";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Google Form Trigger Configuration</DialogTitle>
+          <DialogTitle>Google Form Trigger</DialogTitle>
           <DialogDescription>
-            Use this webhook URL in your Google Form's Apps Script to trigger
-            this workflow when a form is submitted.
+            This URL includes a unique token. Anyone with it can trigger this
+            workflow, so keep it private.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="webhook-url">
-              Webhook URL
-            </Label>
+            <Label htmlFor="webhook-url">Secure webhook URL</Label>
             <div className="flex gap-2">
               <Input
                 id="webhook-url"
                 value={webhookUrl}
                 readOnly
+                placeholder={webhookQuery.isLoading ? "Generating URL..." : ""}
                 className="font-mono text-sm"
               />
               <Button
                 type="button"
                 size="icon"
                 variant="outline"
-                onClick={copyToClipboard}
+                disabled={!webhookUrl}
+                onClick={() => copyText(webhookUrl, "Webhook URL copied")}
               >
-                <CopyIcon className="size-4" />
+                {webhookQuery.isLoading ? (
+                  <Loader2Icon className="size-4 animate-spin" />
+                ) : (
+                  <CopyIcon className="size-4" />
+                )}
               </Button>
             </div>
-          </div>
-
-          <div className="rounded-lg bg-muted p-4 space-y-2">
-            <h4 className="font-medium text-sm">Setup instructions:</h4>
-            <ol className="text-sm text-muted-foreground space-y-1 list-decimal list-inside">
-              <li>Open your Google Form</li>
-              <li>Click the three dots menu → Script editor</li>
-              <li>Copy and paste the script below</li>
-              <li>Replace WEBHOOK_URL with your webhook URL above</li>
-              <li>Save and click "Triggers" → Add Trigger</li>
-              <li>Choose: From form → On form submit → Save</li>
-            </ol>
-          </div>
-
-          <div className="rounded-lg bg-muted p-4 space-y-3">
-            <h4 className="font-medium text-sm">Google Apps Script:</h4>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={async () => {
-                const script = generateGoogleFormScript(webhookUrl);
-                try {
-                  await navigator.clipboard.writeText(script);
-                  toast.success("Script copied to clipboard");
-                } catch {
-                  toast.error("Failed to copy Script to clipboard");
-                }
-              }}
-            >
-              <CopyIcon className="size-4 mr-2" />
-              Copy Google Apps Script
-            </Button>
             <p className="text-xs text-muted-foreground">
-              This script includes your webhook URL and handles form submissions
+              Auth uses query param <code>token</code> or header{" "}
+              <code>{webhookQuery.data?.headerName ?? "x-webhook-token"}</code>.
             </p>
           </div>
 
-          <div className="rounded-lg bg-muted p-4 space-y-2">
-            <h4 className="font-medium text-sm">Available Variables</h4>
-            <ul className="text-sm text-muted-foreground space-y-1">
+          <div className="space-y-2 rounded-lg bg-muted p-4">
+            <h4 className="text-sm font-medium">Setup</h4>
+            <ol className="list-inside list-decimal space-y-1 text-sm text-muted-foreground">
+              <li>Open your Google Form</li>
+              <li>Three-dot menu → Script editor</li>
+              <li>Paste the Apps Script below (URL is already filled in)</li>
+              <li>Save, then Triggers → Add Trigger</li>
+              <li>Event: From form → On form submit</li>
+            </ol>
+          </div>
+
+          <div className="space-y-3 rounded-lg bg-muted p-4">
+            <h4 className="text-sm font-medium">Google Apps Script</h4>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!webhookUrl}
+              onClick={() =>
+                copyText(
+                  generateGoogleFormScript(webhookUrl),
+                  "Script copied to clipboard",
+                )
+              }
+            >
+              <CopyIcon className="mr-2 size-4" />
+              Copy Apps Script
+            </Button>
+          </div>
+
+          <div className="space-y-2 rounded-lg bg-muted p-4">
+            <h4 className="text-sm font-medium">Available variables</h4>
+            <ul className="space-y-1 text-sm text-muted-foreground">
               <li>
-                <code className="bg-background px-1 py-0.5 rounded">
+                <code className="rounded bg-background px-1 py-0.5">
                   {"{{googleForm.respondentEmail}}"}
                 </code>
-                - Respondent's email
               </li>
               <li>
-                <code className="bg-background px-1 py-0.5 rounded">
+                <code className="rounded bg-background px-1 py-0.5">
                   {"{{googleForm.responses['Question Name']}}"}
                 </code>
-                - Specific answer
               </li>
               <li>
-                <code className="bg-background px-1 py-0.5 rounded">
+                <code className="rounded bg-background px-1 py-0.5">
                   {"{{json googleForm.responses}}"}
-                </code>{" "}
-                - All responses as JSON
+                </code>
               </li>
             </ul>
           </div>

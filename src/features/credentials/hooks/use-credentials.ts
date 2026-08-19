@@ -28,6 +28,7 @@ export const useCreateCredential = () => {
         queryClient.invalidateQueries(
           trpc.credentials.getMany.queryOptions({}),
         );
+        queryClient.invalidateQueries(trpc.credentials.getByType.queryFilter());
       },
       onError: (error) => {
         toast.error(`Failed to create credential: ${error.message}`);
@@ -48,6 +49,7 @@ export const useRemoveCredential = () => {
       onSuccess: (data) => {
         toast.success(`Credential "${data.name}" removed`);
         queryClient.invalidateQueries(trpc.credentials.getMany.queryOptions({}));
+        queryClient.invalidateQueries(trpc.credentials.getByType.queryFilter());
         queryClient.invalidateQueries(
           trpc.credentials.getOne.queryFilter({ id: data.id }),
         );
@@ -78,6 +80,7 @@ export const useUpdateCredential = () => {
         queryClient.invalidateQueries(
           trpc.credentials.getMany.queryOptions({}),
         );
+        queryClient.invalidateQueries(trpc.credentials.getByType.queryFilter());
         queryClient.invalidateQueries(
           trpc.credentials.getOne.queryOptions({ id: data.id }),
         );

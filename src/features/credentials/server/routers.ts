@@ -1,80 +1,155 @@
 import prisma from "@/lib/db";
-import { createTRPCRouter, premiumProcedure, protectedProcedure } from "@/trpc/init";
+import {
+  createTRPCRouter,
+  premiumProcedure,
+  protectedProcedure,
+} from "@/trpc/init";
+import { TRPCError } from "@trpc/server";
 import z from "zod";
-import { PAGINATION } from "@/config/constants";
 import { CredentialType } from "@/generated/prisma";
 import { encrypt } from "@/lib/encryption";
+import { validateApiKey } from "@/lib/secrets";
+import {
+  displayNameSchema,
+  entityIdSchema,
+  paginationSchema,
+  searchSchema,
+} from "@/lib/validation";
+import { toPublicCredential } from "./to-public-credential";
+
+const apiKeySchema = z
+  .string()
+  .trim()
+  .min(8, "API key must be at least 8 characters")
+  .max(512, "API key is too long");
 
 export const credentialsRouter = createTRPCRouter({
   create: premiumProcedure
     .input(
       z.object({
-        name: z.string().min(1, "Name is required"),
+        name: displayNameSchema,
         type: z.enum(CredentialType),
-        value: z.string().min(1, "Value is required")
-      })
+        value: apiKeySchema,
+      }),
     )
     .mutation(({ ctx, input }) => {
-      const { name, value, type } = input;
+      const validationError = validateApiKey(input.type, input.value);
+      if (validationError) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: validationError,
+        });
+      }
 
-      return prisma.credential.create({
-        data: {
-          name,
-          userId: ctx.auth.user.id,
-          type,
-          value: encrypt(value),
-        },
-      });
-  }),
+      return prisma.credential
+        .create({
+          data: {
+            name: input.name,
+            userId: ctx.auth.user.id,
+            type: input.type,
+            value: encrypt(input.value),
+          },
+        })
+        .then(toPublicCredential);
+    }),
   remove: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(({ ctx, input }) => {
-      return prisma.credential.delete({
+    .input(z.object({ id: entityIdSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const credential = await prisma.credential.findFirst({
         where: {
           id: input.id,
           userId: ctx.auth.user.id,
         },
-      })
+      });
+
+      if (!credential) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Credential not found",
+        });
+      }
+
+      await prisma.credential.delete({
+        where: { id: credential.id },
+      });
+
+      return {
+        id: credential.id,
+        name: credential.name,
+      };
     }),
   update: protectedProcedure
     .input(
-      z.object({ 
-        id: z.string(), 
-        name: z.string().min(1, "Name is required"),
+      z.object({
+        id: entityIdSchema,
+        name: displayNameSchema,
         type: z.enum(CredentialType),
-        value: z.string().min(1, "Value is required"),
+        // Empty means "keep the stored key" — the raw value is never sent back
+        // to the client, so an edit can legitimately omit it.
+        value: apiKeySchema.optional().or(z.literal("")),
       }),
     )
-    .mutation(({ ctx, input }) => {
-      const { id, name, type, value } = input;
-
-      return prisma.credential.update({
-        where: { id, userId: ctx.auth.user.id },
-        data: {
-          name,
-          type,
-          value: encrypt(value),
-        }
+    .mutation(async ({ ctx, input }) => {
+      const existing = await prisma.credential.findFirst({
+        where: {
+          id: input.id,
+          userId: ctx.auth.user.id,
+        },
       });
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Credential not found",
+        });
+      }
+
+      if (input.value) {
+        const validationError = validateApiKey(input.type, input.value);
+        if (validationError) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: validationError,
+          });
+        }
+      }
+
+      const credential = await prisma.credential.update({
+        where: { id: existing.id },
+        data: {
+          name: input.name,
+          type: input.type,
+          ...(input.value ? { value: encrypt(input.value) } : {}),
+        },
+      });
+
+      return toPublicCredential(credential);
     }),
   getOne: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .query(({ ctx, input }) => {
-      return prisma.credential.findUniqueOrThrow({
-        where: { id: input.id, userId: ctx.auth.user.id },
+    .input(z.object({ id: entityIdSchema }))
+    .query(async ({ ctx, input }) => {
+      const credential = await prisma.credential.findFirst({
+        where: {
+          id: input.id,
+          userId: ctx.auth.user.id,
+        },
       });
+
+      if (!credential) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Credential not found",
+        });
+      }
+
+      return toPublicCredential(credential);
     }),
   getMany: protectedProcedure
     .input(
       z.object({
-        page: z.number().default(PAGINATION.DEFAULT_PAGE),
-        pageSize: z
-          .number()
-          .min(PAGINATION.MIN_PAGE_SIZE)
-          .max(PAGINATION.MAX_PAGE_SIZE)
-          .default(PAGINATION.DEFAULT_PAGE_SIZE),
-        search: z.string().default(""),
-      })
+        ...paginationSchema,
+        search: searchSchema,
+      }),
     )
     .query(async ({ ctx, input }) => {
       const { page, pageSize, search } = input;
@@ -83,7 +158,7 @@ export const credentialsRouter = createTRPCRouter({
         prisma.credential.findMany({
           skip: (page - 1) * pageSize,
           take: pageSize,
-          where: { 
+          where: {
             userId: ctx.auth.user.id,
             name: {
               contains: search,
@@ -106,33 +181,36 @@ export const credentialsRouter = createTRPCRouter({
       ]);
 
       const totalPages = Math.ceil(totalCount / pageSize);
-      const hasNextPage = page < totalPages;
-      const hasPreviousPage = page > 1;
 
       return {
-        items,
+        items: items.map(toPublicCredential),
         page,
         pageSize,
         totalCount,
         totalPages,
-        hasNextPage,
-        hasPreviousPage,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
       };
     }),
   getByType: protectedProcedure
     .input(
       z.object({
         type: z.enum(CredentialType),
-      })
+      }),
     )
-    .query(({ input, ctx }) => {
-      const { type } = input;
-
-      return prisma.credential.findMany({
-        where: { type, userId: ctx.auth.user.id },
+    .query(async ({ input, ctx }) => {
+      const credentials = await prisma.credential.findMany({
+        where: { type: input.type, userId: ctx.auth.user.id },
         orderBy: {
           updatedAt: "desc",
         },
+        select: {
+          id: true,
+          name: true,
+          type: true,
+        },
       });
+
+      return credentials;
     }),
 });
