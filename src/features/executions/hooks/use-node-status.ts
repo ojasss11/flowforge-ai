@@ -1,7 +1,9 @@
-import type { Realtime } from "@inngest/realtime";
-import { useInngestSubscription } from "@inngest/realtime/hooks";
+import type { Realtime } from "inngest";
+import { useRealtime } from "inngest/react";
 import { useEffect, useState } from "react";
 import type { NodeStatus } from "@/components/react-flow/node-status-indicator";
+
+type RealtimeDataMessage = Extract<Realtime.Message, { kind: "data" }>;
 
 interface UseNodeStatusOptions {
   nodeId: string;
@@ -36,26 +38,36 @@ export function useNodeStatus({
 }: UseNodeStatusOptions) {
   const [status, setStatus] = useState<NodeStatus>("initial");
 
-  const { data } = useInngestSubscription({
-    refreshToken,
+  const { messages } = useRealtime({
+    token: refreshToken,
     enabled: true,
   });
+
+  const data = messages.all as unknown as RealtimeDataMessage[];
 
   useEffect(() => {
     if (!data?.length) {
       return;
     }
 
-    const messages = data
+    const matchingMessages = data
       .map((msg, index) => ({ msg, index }))
-      .filter(
-        ({ msg }) =>
-          msg.kind === "data" &&
+      .filter(({ msg }) => {
+        if (msg.kind !== "data") {
+          return false;
+        }
+
+        const payload = msg.data;
+        return (
           // Channels are scoped per user (`<name>/<userId>`).
           (msg.channel === channel || msg.channel?.startsWith(`${channel}/`)) &&
           msg.topic === topic &&
-          msg.data.nodeId === nodeId,
-      )
+          typeof payload === "object" &&
+          payload !== null &&
+          "nodeId" in payload &&
+          (payload as { nodeId?: string }).nodeId === nodeId
+        );
+      })
       .sort((a, b) => {
         if (a.msg.kind !== "data" || b.msg.kind !== "data") {
           return a.index - b.index;
@@ -68,16 +80,18 @@ export function useNodeStatus({
         return delta !== 0 ? delta : a.index - b.index;
       });
 
-    if (messages.length === 0) {
+    if (matchingMessages.length === 0) {
       return;
     }
 
-    const latest = messages[messages.length - 1]?.msg;
+    const latest = matchingMessages[matchingMessages.length - 1]?.msg;
     if (latest?.kind !== "data") {
       return;
     }
 
-    const nextStatus = normalizeStatus(latest.data.status);
+    const nextStatus = normalizeStatus(
+      (latest.data as { status?: unknown }).status,
+    );
     if (nextStatus) {
       setStatus(nextStatus);
     }

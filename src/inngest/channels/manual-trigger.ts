@@ -1,11 +1,7 @@
-import { channel, topic } from "@inngest/realtime";
+import { createUserScopedChannel } from "./shared";
 
 export const MANUAL_TRIGGER_CHANNEL_NAME = "manual-trigger-execution";
 
-export const manualTriggerChannel = channel((userId: string) => `${MANUAL_TRIGGER_CHANNEL_NAME}/${userId}`)
-  .addTopic(
-    topic("status").type<{
-      nodeId: string;
-      status: "loading" | "success" | "error";
-    }>(),
-  );
+export const manualTriggerChannel = createUserScopedChannel(
+  MANUAL_TRIGGER_CHANNEL_NAME,
+);

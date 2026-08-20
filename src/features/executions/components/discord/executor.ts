@@ -22,12 +22,10 @@ export const discordExecutor: NodeExecutor<DiscordData> = async ({
 }) => {
   const nodeLabel = "Discord node";
 
-  await publish(
-    discordChannel(userId).status({
+  await publish(discordChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   try {
     if (!data.content) {
@@ -64,21 +62,17 @@ export const discordExecutor: NodeExecutor<DiscordData> = async ({
       };
     });
 
-    await publish(
-      discordChannel(userId).status({
+    await publish(discordChannel(userId).status, {
         nodeId,
         status: "success",
-      }),
-    );
+      });
 
     return result;
   } catch (error) {
-    await publish(
-      discordChannel(userId).status({
+    await publish(discordChannel(userId).status, {
         nodeId,
         status: "error",
-      }),
-    );
+      });
     return wrapRuntimeError(nodeLabel, error);
   }
 };

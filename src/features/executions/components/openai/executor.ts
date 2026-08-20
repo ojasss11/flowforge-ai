@@ -25,12 +25,10 @@ export const openAiExecutor: NodeExecutor<OpenAiData> = async ({
 }) => {
   const nodeLabel = "OpenAI node";
 
-  await publish(
-    openAiChannel(userId).status({
+  await publish(openAiChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   try {
     const variableName = requireValue(
@@ -76,24 +74,20 @@ export const openAiExecutor: NodeExecutor<OpenAiData> = async ({
 
     const completion = toAiCompletionRecord(result, data.model || "gpt-4o");
 
-    await publish(
-      openAiChannel(userId).status({
+    await publish(openAiChannel(userId).status, {
         nodeId,
         status: "success",
-      }),
-    );
+      });
 
     return {
       ...context,
       [variableName]: completion,
     };
   } catch (error) {
-    await publish(
-      openAiChannel(userId).status({
+    await publish(openAiChannel(userId).status, {
         nodeId,
         status: "error",
-      }),
-    );
+      });
     return wrapRuntimeError(nodeLabel, error);
   }
 };

@@ -1,14 +1,12 @@
 "use server";
 
-import { getSubscriptionToken, type Realtime } from "@inngest/realtime";
+import type { Realtime } from "inngest";
+import { getSubscriptionToken } from "inngest/realtime";
 import { manualTriggerChannel } from "@/inngest/channels/manual-trigger";
 import { inngest } from "@/inngest/client";
 import { requireUserId } from "@/lib/auth-utils";
 
-export type ManualTriggerToken = Realtime.Token<
-  typeof manualTriggerChannel,
-  ["status"]
->;
+export type ManualTriggerToken = Realtime.Subscribe.Token<ReturnType<typeof manualTriggerChannel>, ["status"]>;
 
 export async function fetchManualTriggerRealtimeToken(): Promise<ManualTriggerToken> {
   const userId = await requireUserId();

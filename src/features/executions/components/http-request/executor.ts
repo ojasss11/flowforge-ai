@@ -23,12 +23,10 @@ export const httpRequestExecutor: NodeExecutor<HttpRequestData> = async ({
 }) => {
   const nodeLabel = "HTTP Request node";
 
-  await publish(
-    httpRequestChannel(userId).status({
+  await publish(httpRequestChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   try {
     if (!data.endpoint) {
@@ -95,21 +93,17 @@ export const httpRequestExecutor: NodeExecutor<HttpRequestData> = async ({
       };
     });
 
-    await publish(
-      httpRequestChannel(userId).status({
+    await publish(httpRequestChannel(userId).status, {
         nodeId,
         status: "success",
-      }),
-    );
+      });
 
     return result;
   } catch (error) {
-    await publish(
-      httpRequestChannel(userId).status({
+    await publish(httpRequestChannel(userId).status, {
         nodeId,
         status: "error",
-      }),
-    );
+      });
     return wrapRuntimeError(nodeLabel, error);
   }
 };

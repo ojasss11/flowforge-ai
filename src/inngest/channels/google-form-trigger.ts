@@ -1,11 +1,7 @@
-import { channel, topic } from "@inngest/realtime";
+import { createUserScopedChannel } from "./shared";
 
 export const GOOGLE_FORM_TRIGGER_CHANNEL_NAME = "google-form-trigger-execution";
 
-export const googleFormTriggerChannel = channel((userId: string) => `${GOOGLE_FORM_TRIGGER_CHANNEL_NAME}/${userId}`)
-  .addTopic(
-    topic("status").type<{
-      nodeId: string;
-      status: "loading" | "success" | "error";
-    }>(),
-  );
+export const googleFormTriggerChannel = createUserScopedChannel(
+  GOOGLE_FORM_TRIGGER_CHANNEL_NAME,
+);

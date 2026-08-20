@@ -1,14 +1,12 @@
 "use server";
 
-import { getSubscriptionToken, type Realtime } from "@inngest/realtime";
+import type { Realtime } from "inngest";
+import { getSubscriptionToken } from "inngest/realtime";
 import { slackChannel } from "@/inngest/channels/slack";
 import { inngest } from "@/inngest/client";
 import { requireUserId } from "@/lib/auth-utils";
 
-export type SlackToken = Realtime.Token<
-  typeof slackChannel,
-  ["status"]
->;
+export type SlackToken = Realtime.Subscribe.Token<ReturnType<typeof slackChannel>, ["status"]>;
 
 export async function fetchSlackRealtimeToken(): Promise<SlackToken> {
   const userId = await requireUserId();

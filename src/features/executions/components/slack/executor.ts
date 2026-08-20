@@ -21,12 +21,10 @@ export const slackExecutor: NodeExecutor<SlackData> = async ({
 }) => {
   const nodeLabel = "Slack node";
 
-  await publish(
-    slackChannel(userId).status({
+  await publish(slackChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   try {
     if (!data.content) {
@@ -56,21 +54,17 @@ export const slackExecutor: NodeExecutor<SlackData> = async ({
       };
     });
 
-    await publish(
-      slackChannel(userId).status({
+    await publish(slackChannel(userId).status, {
         nodeId,
         status: "success",
-      }),
-    );
+      });
 
     return result;
   } catch (error) {
-    await publish(
-      slackChannel(userId).status({
+    await publish(slackChannel(userId).status, {
         nodeId,
         status: "error",
-      }),
-    );
+      });
     return wrapRuntimeError(nodeLabel, error);
   }
 };

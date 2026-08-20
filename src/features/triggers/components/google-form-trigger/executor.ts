@@ -10,21 +10,17 @@ export const googleFormTriggerExecutor: NodeExecutor<GoogleFormTriggerData> = as
   step,
   publish,
 }) => {
-  await publish(
-    googleFormTriggerChannel(userId).status({
+  await publish(googleFormTriggerChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   const result = await step.run("google-form-trigger", async () => context);
 
-  await publish(
-    googleFormTriggerChannel(userId).status({
+  await publish(googleFormTriggerChannel(userId).status, {
       nodeId,
       status: "success",
-    }),
-  );
+    });
 
   return result;
 };

@@ -25,12 +25,10 @@ export const geminiExecutor: NodeExecutor<GeminiData> = async ({
 }) => {
   const nodeLabel = "Gemini node";
 
-  await publish(
-    geminiChannel(userId).status({
+  await publish(geminiChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   try {
     const variableName = requireValue(
@@ -79,24 +77,20 @@ export const geminiExecutor: NodeExecutor<GeminiData> = async ({
       data.model || "gemini-2.0-flash",
     );
 
-    await publish(
-      geminiChannel(userId).status({
+    await publish(geminiChannel(userId).status, {
         nodeId,
         status: "success",
-      }),
-    );
+      });
 
     return {
       ...context,
       [variableName]: completion,
     };
   } catch (error) {
-    await publish(
-      geminiChannel(userId).status({
+    await publish(geminiChannel(userId).status, {
         nodeId,
         status: "error",
-      }),
-    );
+      });
     return wrapRuntimeError(nodeLabel, error);
   }
 };

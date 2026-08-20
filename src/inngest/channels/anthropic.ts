@@ -1,11 +1,5 @@
-import { channel, topic } from "@inngest/realtime";
+import { createUserScopedChannel } from "./shared";
 
 export const ANTHROPIC_CHANNEL_NAME = "anthropic-execution";
 
-export const anthropicChannel = channel((userId: string) => `${ANTHROPIC_CHANNEL_NAME}/${userId}`)
-  .addTopic(
-    topic("status").type<{
-      nodeId: string;
-      status: "loading" | "success" | "error";
-    }>(),
-  );
+export const anthropicChannel = createUserScopedChannel(ANTHROPIC_CHANNEL_NAME);

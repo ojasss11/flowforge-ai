@@ -25,12 +25,10 @@ export const anthropicExecutor: NodeExecutor<AnthropicData> = async ({
 }) => {
   const nodeLabel = "Anthropic node";
 
-  await publish(
-    anthropicChannel(userId).status({
+  await publish(anthropicChannel(userId).status, {
       nodeId,
       status: "loading",
-    }),
-  );
+    });
 
   try {
     const variableName = requireValue(
@@ -83,24 +81,20 @@ export const anthropicExecutor: NodeExecutor<AnthropicData> = async ({
       data.model || "claude-sonnet-4-5",
     );
 
-    await publish(
-      anthropicChannel(userId).status({
+    await publish(anthropicChannel(userId).status, {
         nodeId,
         status: "success",
-      }),
-    );
+      });
 
     return {
       ...context,
       [variableName]: completion,
     };
   } catch (error) {
-    await publish(
-      anthropicChannel(userId).status({
+    await publish(anthropicChannel(userId).status, {
         nodeId,
         status: "error",
-      }),
-    );
+      });
     return wrapRuntimeError(nodeLabel, error);
   }
 };

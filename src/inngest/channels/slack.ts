@@ -1,11 +1,5 @@
-import { channel, topic } from "@inngest/realtime";
+import { createUserScopedChannel } from "./shared";
 
 export const SLACK_CHANNEL_NAME = "slack-execution";
 
-export const slackChannel = channel((userId: string) => `${SLACK_CHANNEL_NAME}/${userId}`)
-  .addTopic(
-    topic("status").type<{
-      nodeId: string;
-      status: "loading" | "success" | "error";
-    }>(),
-  );
+export const slackChannel = createUserScopedChannel(SLACK_CHANNEL_NAME);

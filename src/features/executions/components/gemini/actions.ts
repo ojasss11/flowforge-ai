@@ -1,14 +1,12 @@
 "use server";
 
-import { getSubscriptionToken, type Realtime } from "@inngest/realtime";
+import type { Realtime } from "inngest";
+import { getSubscriptionToken } from "inngest/realtime";
 import { geminiChannel } from "@/inngest/channels/gemini";
 import { inngest } from "@/inngest/client";
 import { requireUserId } from "@/lib/auth-utils";
 
-export type GeminiToken = Realtime.Token<
-  typeof geminiChannel,
-  ["status"]
->;
+export type GeminiToken = Realtime.Subscribe.Token<ReturnType<typeof geminiChannel>, ["status"]>;
 
 export async function fetchGeminiRealtimeToken(): Promise<GeminiToken> {
   const userId = await requireUserId();

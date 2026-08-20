@@ -44,6 +44,7 @@ export const executeWorkflow = inngest.createFunction(
   {
     id: "execute-workflow",
     retries: process.env.NODE_ENV === "production" ? 3 : 0,
+    triggers: [{ event: "workflows/execute.workflow" }],
     onFailure: async ({ event }) => {
       const failedEventId = event.data.event.id;
       const { message, stack } = serializeError(event.data.error);
@@ -59,10 +60,8 @@ export const executeWorkflow = inngest.createFunction(
       });
     },
   },
-  {
-    event: "workflows/execute.workflow",
-  },
-  async ({ event, step, publish }) => {
+  async ({ event, step }) => {
+    const publish = inngest.realtime.publish.bind(inngest.realtime);
     const inngestEventId = event.id;
     const workflowId = event.data.workflowId as string | undefined;
 
