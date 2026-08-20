@@ -1,9 +1,12 @@
+import path from "path";
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  outputFileTracingRoot: process.cwd(),
+  // Pin tracing to this package root so Webpack/Next.js never scans parent
+  // Windows junction directories (Application Data / Cookies).
+  outputFileTracingRoot: path.resolve(__dirname),
   async redirects() {
     return [
       {

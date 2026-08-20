@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { ensureDbConnection } from "@/lib/db";
 import { initTRPC, TRPCError } from "@trpc/server";
 import { headers } from "next/headers";
 import { redactSecrets } from "@/lib/redact";
@@ -6,6 +7,8 @@ import { cache } from "react";
 import superjson from "superjson";
 
 export const createTRPCContext = cache(async () => {
+  await ensureDbConnection();
+
   const session = await auth.api.getSession({
     headers: await headers(),
   });

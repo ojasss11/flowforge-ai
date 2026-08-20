@@ -1,8 +1,11 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
+import { ensureDbConnection } from "./db";
 
 export const requireAuth = async () => {
+  await ensureDbConnection();
+
   const session = await auth.api.getSession({
     headers: await headers(),
   });
@@ -19,6 +22,8 @@ export const requireAuth = async () => {
  * only ever issued for the caller's own channel.
  */
 export const requireUserId = async () => {
+  await ensureDbConnection();
+
   const session = await auth.api.getSession({
     headers: await headers(),
   });
@@ -31,6 +36,8 @@ export const requireUserId = async () => {
 };
 
 export const requireUnauth = async () => {
+  await ensureDbConnection();
+
   const session = await auth.api.getSession({
     headers: await headers(),
   });

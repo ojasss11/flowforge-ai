@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently -k -n next,inngest -c cyan.bold,magenta.bold \"npm:dev:next\" \"npm:inngest:dev\"",
+    "dev": "node scripts/dev.mjs",
     "dev:next": "dotenv -v INNGEST_DEV=1 -- next dev --turbopack",
-    "inngest:dev": "inngest-cli dev -u http://localhost:3000/api/inngest --no-discovery",
-    "build": "next build --turbopack",
+    "inngest:dev": "inngest-cli dev -u http://localhost:3000/api/inngest --no-discovery --log-level warn",
+    "build": "next build",
     "start": "next start",
     "postinstall": "prisma generate",
     "lint": "biome check",
