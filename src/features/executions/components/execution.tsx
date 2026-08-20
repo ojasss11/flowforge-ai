@@ -3,6 +3,7 @@
 import { ExecutionStatus } from "@/generated/prisma";
 import {
   CheckCircle2Icon,
+  CheckIcon,
   ChevronDownIcon,
   ClockIcon,
   CopyIcon,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -30,27 +31,54 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useSuspenseExecution } from "@/features/executions/hooks/use-executions";
-import type { ExecutionOutput, ExecutionStepLog } from "@/inngest/execution-output";
-import { toast } from "sonner";
+import type {
+  ExecutionOutput,
+  ExecutionStepLog,
+  ExecutionStepStatus,
+} from "@/inngest/execution-output";
+import { cn } from "@/lib/utils";
 
-const getStatusIcon = (status: ExecutionStatus) => {
-  switch (status) {
-    case ExecutionStatus.SUCCESS:
-      return <CheckCircle2Icon className="size-5 text-green-600" />;
-    case ExecutionStatus.FAILED:
-      return <XCircleIcon className="size-5 text-red-600" />;
-    case ExecutionStatus.RUNNING:
-      return <Loader2Icon className="size-5 animate-spin text-blue-600" />;
-    default:
-      return <ClockIcon className="size-5 text-muted-foreground" />;
-  }
+type TokenUsage = {
+  input: number | null;
+  output: number | null;
+  total: number | null;
 };
 
-const formatStatus = (status: string) =>
-  status.charAt(0) + status.slice(1).toLowerCase();
+const formatCount = (value: number | null | undefined) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return "—";
+  }
 
-const usageFromOutput = (output: unknown) => {
+  return new Intl.NumberFormat().format(value);
+};
+
+const toTokenCount = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const readUsageRecord = (usage: Record<string, unknown>): TokenUsage => {
+  const input =
+    toTokenCount(usage.inputTokens) ??
+    toTokenCount(usage.promptTokens) ??
+    toTokenCount(usage.input);
+  const output =
+    toTokenCount(usage.outputTokens) ??
+    toTokenCount(usage.completionTokens) ??
+    toTokenCount(usage.output);
+  const total =
+    toTokenCount(usage.totalTokens) ??
+    toTokenCount(usage.total) ??
+    (input != null && output != null ? input + output : null);
+
+  return { input, output, total };
+};
+
+const usageFromOutput = (output: unknown): TokenUsage | null => {
   if (!output || typeof output !== "object") {
     return null;
   }
@@ -67,14 +95,43 @@ const usageFromOutput = (output: unknown) => {
       continue;
     }
 
-    return {
-      input: usage.inputTokens ?? usage.promptTokens,
-      output: usage.outputTokens ?? usage.completionTokens,
-      total: usage.totalTokens,
-    };
+    return readUsageRecord(usage);
   }
 
   return null;
+};
+
+const getStatusIcon = (status: ExecutionStatus | ExecutionStepStatus) => {
+  switch (status) {
+    case ExecutionStatus.SUCCESS:
+    case "SUCCESS":
+      return <CheckCircle2Icon className="size-5 text-emerald-700" />;
+    case ExecutionStatus.FAILED:
+    case "FAILED":
+      return <XCircleIcon className="size-5 text-red-700" />;
+    case ExecutionStatus.RUNNING:
+      return <Loader2Icon className="size-5 animate-spin text-blue-700" />;
+    default:
+      return <ClockIcon className="size-5 text-slate-500" />;
+  }
+};
+
+const formatStatus = (status: string) =>
+  status.charAt(0) + status.slice(1).toLowerCase();
+
+const statusBadgeClass = (status: ExecutionStatus | ExecutionStepStatus) => {
+  switch (status) {
+    case ExecutionStatus.SUCCESS:
+    case "SUCCESS":
+      return "border-emerald-200 bg-emerald-50 text-emerald-800";
+    case ExecutionStatus.FAILED:
+    case "FAILED":
+      return "border-red-200 bg-red-50 text-red-800";
+    case ExecutionStatus.RUNNING:
+      return "border-blue-200 bg-blue-50 text-blue-800";
+    default:
+      return "border-slate-200 bg-slate-100 text-slate-700";
+  }
 };
 
 const formatDuration = (ms: number) => {
@@ -104,6 +161,34 @@ const parseExecutionOutput = (output: unknown): ExecutionOutput => {
     result: record,
     steps: [],
   };
+};
+
+const TokenUsageBadges = ({ usage }: { usage: TokenUsage }) => {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Badge
+        variant="outline"
+        className="border-sky-200 bg-sky-50 font-medium text-sky-800"
+      >
+        Input
+        <span className="font-mono tabular-nums">{formatCount(usage.input)}</span>
+      </Badge>
+      <Badge
+        variant="outline"
+        className="border-violet-200 bg-violet-50 font-medium text-violet-800"
+      >
+        Output
+        <span className="font-mono tabular-nums">{formatCount(usage.output)}</span>
+      </Badge>
+      <Badge
+        variant="outline"
+        className="border-slate-300 bg-slate-900 font-medium text-white"
+      >
+        Total Tokens
+        <span className="font-mono tabular-nums">{formatCount(usage.total)}</span>
+      </Badge>
+    </div>
+  );
 };
 
 const JsonNode = ({
@@ -163,19 +248,58 @@ const JsonNode = ({
 
 const JsonInspector = ({ value }: { value: unknown }) => {
   const raw = JSON.stringify(value ?? {}, null, 2);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+
+    const timeout = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
 
   const copy = async () => {
-    await navigator.clipboard.writeText(raw);
-    toast.success("JSON copied");
+    try {
+      await navigator.clipboard.writeText(raw);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
   };
 
   return (
     <div className="space-y-2">
       <div className="flex justify-end">
-        <Button type="button" variant="outline" size="sm" onClick={copy}>
-          <CopyIcon className="size-3.5" />
-          Copy JSON
-        </Button>
+        <Tooltip open={copied}>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={copy}
+              aria-label={copied ? "Copied JSON" : "Copy JSON"}
+              className={cn(
+                "min-w-28 transition-colors",
+                copied &&
+                  "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-800",
+              )}
+            >
+              {copied ? (
+                <CheckIcon className="size-3.5 animate-in zoom-in-50 fade-in-0" />
+              ) : (
+                <CopyIcon className="size-3.5" />
+              )}
+              {copied ? "Copied!" : "Copy JSON"}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckIcon className="size-3" />
+              Copied!
+            </span>
+          </TooltipContent>
+        </Tooltip>
       </div>
       <ScrollArea className="h-72 rounded-md border bg-muted/40 p-3">
         <JsonNode value={value ?? {}} />
@@ -192,22 +316,34 @@ const StepRow = ({ step }: { step: ExecutionStepLog }) => {
     <Collapsible open={open} onOpenChange={setOpen}>
       <div className="rounded-md border p-3">
         <CollapsibleTrigger asChild>
-          <button type="button" className="flex w-full items-center gap-3 text-left">
-            {step.status === "SUCCESS" ? (
-              <CheckCircle2Icon className="size-4 text-green-600" />
-            ) : step.status === "FAILED" ? (
-              <XCircleIcon className="size-4 text-red-600" />
-            ) : (
-              <ClockIcon className="size-4 text-muted-foreground" />
-            )}
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 text-left"
+          >
+            {getStatusIcon(step.status)}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{step.nodeName}</p>
-              <p className="text-xs text-muted-foreground">{step.nodeType}</p>
+              <p className="truncate text-sm font-medium tracking-tight">
+                {step.nodeName}
+              </p>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {step.nodeType.replaceAll("_", " ").toLowerCase()}
+              </p>
             </div>
-            {usage?.total != null ? (
-              <Badge variant="secondary">{String(usage.total)} tokens</Badge>
-            ) : null}
-            <Badge variant="outline">{formatDuration(step.durationMs)}</Badge>
+            <Badge
+              variant="outline"
+              className={cn(
+                "text-[11px] font-semibold tracking-wide",
+                statusBadgeClass(step.status),
+              )}
+            >
+              {formatStatus(step.status)}
+            </Badge>
+            <Badge
+              variant="outline"
+              className="border-slate-200 bg-white font-mono text-[11px] tabular-nums text-slate-800"
+            >
+              {formatDuration(step.durationMs)}
+            </Badge>
             <ChevronDownIcon className="size-4 text-muted-foreground" />
           </button>
         </CollapsibleTrigger>
@@ -216,14 +352,11 @@ const StepRow = ({ step }: { step: ExecutionStepLog }) => {
             <p>Started {new Date(step.startedAt).toLocaleString()}</p>
             <p>Finished {new Date(step.completedAt).toLocaleString()}</p>
           </div>
-          {usage ? (
-            <p className="text-xs text-muted-foreground">
-              Tokens: {String(usage.input ?? "—")} in / {String(usage.output ?? "—")} out
-              {usage.total != null ? ` (${String(usage.total)} total)` : ""}
-            </p>
-          ) : null}
+          {usage ? <TokenUsageBadges usage={usage} /> : null}
           {step.error ? (
-            <p className="font-mono text-xs text-red-700">{step.error}</p>
+            <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 font-mono text-xs text-red-800">
+              {step.error}
+            </p>
           ) : null}
           {step.output ? <JsonInspector value={step.output} /> : null}
         </CollapsibleContent>
@@ -243,13 +376,18 @@ export const ExecutionView = ({
     () => parseExecutionOutput(execution.output),
     [execution.output],
   );
+  const runUsage = useMemo(
+    () =>
+      usageFromOutput(parsedOutput.result) ??
+      parsedOutput.steps.reduce<TokenUsage | null>((found, step) => {
+        return found ?? usageFromOutput(step.output);
+      }, null),
+    [parsedOutput],
+  );
 
-  const duration = execution.completedAt
-    ? Math.round(
-        (new Date(execution.completedAt).getTime() -
-          new Date(execution.startedAt).getTime()) /
-          1000,
-      )
+  const durationMs = execution.completedAt
+    ? new Date(execution.completedAt).getTime() -
+      new Date(execution.startedAt).getTime()
     : null;
 
   return (
@@ -257,8 +395,27 @@ export const ExecutionView = ({
       <CardHeader>
         <div className="flex items-center gap-3">
           {getStatusIcon(execution.status)}
-          <div>
-            <CardTitle>{formatStatus(execution.status)}</CardTitle>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle>{formatStatus(execution.status)}</CardTitle>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "text-[11px] font-semibold tracking-wide",
+                  statusBadgeClass(execution.status),
+                )}
+              >
+                {formatStatus(execution.status)}
+              </Badge>
+              {durationMs != null ? (
+                <Badge
+                  variant="outline"
+                  className="border-slate-200 bg-white font-mono text-[11px] tabular-nums text-slate-800"
+                >
+                  {formatDuration(durationMs)}
+                </Badge>
+              ) : null}
+            </div>
             <CardDescription>
               Execution for {execution.workflow.name}
             </CardDescription>
@@ -266,6 +423,8 @@ export const ExecutionView = ({
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {runUsage ? <TokenUsageBadges usage={runUsage} /> : null}
+
         <div className="grid grid-cols-2 gap-4">
           <div>
             <p className="text-sm font-medium text-muted-foreground">Workflow</p>
@@ -280,7 +439,15 @@ export const ExecutionView = ({
 
           <div>
             <p className="text-sm font-medium text-muted-foreground">Status</p>
-            <p className="text-sm">{formatStatus(execution.status)}</p>
+            <Badge
+              variant="outline"
+              className={cn(
+                "mt-0.5 text-[11px] font-semibold tracking-wide",
+                statusBadgeClass(execution.status),
+              )}
+            >
+              {formatStatus(execution.status)}
+            </Badge>
           </div>
 
           <div>
@@ -303,18 +470,22 @@ export const ExecutionView = ({
             </div>
           ) : null}
 
-          {duration !== null ? (
+          {durationMs != null ? (
             <div>
               <p className="text-sm font-medium text-muted-foreground">
                 Duration
               </p>
-              <p className="text-sm">{duration}s</p>
+              <p className="font-mono text-sm tabular-nums text-foreground">
+                {formatDuration(durationMs)}
+              </p>
             </div>
           ) : null}
 
           <div>
             <p className="text-sm font-medium text-muted-foreground">Event ID</p>
-            <p className="break-all text-sm">{execution.inngestEventId}</p>
+            <p className="break-all font-mono text-xs text-foreground">
+              {execution.inngestEventId}
+            </p>
           </div>
         </div>
 

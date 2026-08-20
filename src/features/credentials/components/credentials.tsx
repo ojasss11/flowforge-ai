@@ -19,6 +19,7 @@ import { useEntitySearch } from "@/hooks/use-entity-search";
 import type { PublicCredential } from "../server/to-public-credential";
 import { CredentialType } from "@/generated/prisma";
 import Image from "next/image";
+import { KeyRoundIcon } from "lucide-react";
 
 export const CredentialsSearch = () => {
   const [params, setParams] = useCredentialsParams();
@@ -108,8 +109,11 @@ export const CredentialsEmpty = () => {
 
   return (
     <EmptyView
+      icon={<KeyRoundIcon />}
+      title="No credentials yet"
+      newButtonLabel="New credential"
       onNew={handleCreate}
-      message="You haven't created any credentials yet. Get started by creating your first credential"
+      message="Store API keys for OpenAI, Anthropic, Gemini, and more. They stay encrypted and ready for any node that needs them."
     />
   );
 };

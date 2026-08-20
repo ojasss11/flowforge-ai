@@ -2,6 +2,37 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import prisma from "@/lib/db";
 
+const githubClientId = process.env.GITHUB_CLIENT_ID;
+const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
+const googleClientId = process.env.GOOGLE_CLIENT_ID;
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+
+export const isGithubOAuthEnabled = Boolean(
+  githubClientId && githubClientSecret,
+);
+export const isGoogleOAuthEnabled = Boolean(
+  googleClientId && googleClientSecret,
+);
+
+const socialProviders = {
+  ...(isGithubOAuthEnabled
+    ? {
+        github: {
+          clientId: githubClientId as string,
+          clientSecret: githubClientSecret as string,
+        },
+      }
+    : {}),
+  ...(isGoogleOAuthEnabled
+    ? {
+        google: {
+          clientId: googleClientId as string,
+          clientSecret: googleClientSecret as string,
+        },
+      }
+    : {}),
+};
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
@@ -10,14 +41,5 @@ export const auth = betterAuth({
     enabled: true,
     autoSignIn: true,
   },
-  socialProviders: {
-    github: {
-      clientId: process.env.GITHUB_CLIENT_ID as string,
-      clientSecret: process.env.GITHUB_CLIENT_SECRET as string,
-    },
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-    },
-  },
+  ...(Object.keys(socialProviders).length > 0 ? { socialProviders } : {}),
 });

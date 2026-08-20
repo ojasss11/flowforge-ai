@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { PasswordInput } from "./password-input";
 
 const loginSchema = z.object({
   email: z.email("Please enter a valid email address"),
@@ -33,11 +34,20 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
-export function LoginForm() {
+interface LoginFormProps {
+  githubEnabled?: boolean;
+  googleEnabled?: boolean;
+}
+
+export function LoginForm({
+  githubEnabled = false,
+  googleEnabled = false,
+}: LoginFormProps) {
   const router = useRouter();
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
+    mode: "onTouched",
     defaultValues: {
       email: "",
       password: "",
@@ -102,28 +112,34 @@ export function LoginForm() {
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)}>
               <div className="grid gap-6">
-                <div className="flex flex-col gap-4">
-                  <Button
-                    onClick={signInGithub}
-                    variant="outline"
-                    className="w-full"
-                    type="button"
-                    disabled={isPending}
-                  >
-                    <Image alt="GitHub" src="/logos/github.svg" width={20} height={20} />
-                    Continue with GitHub
-                  </Button>
-                  <Button
-                    onClick={signInGoogle}
-                    variant="outline"
-                    className="w-full"
-                    type="button"
-                    disabled={isPending}
-                  >
-                    <Image alt="Google" src="/logos/google.svg" width={20} height={20} />
-                    Continue with Google
-                  </Button>
-                </div>
+                {(githubEnabled || googleEnabled) && (
+                  <div className="flex flex-col gap-4">
+                    {githubEnabled && (
+                      <Button
+                        onClick={signInGithub}
+                        variant="outline"
+                        className="w-full"
+                        type="button"
+                        disabled={isPending}
+                      >
+                        <Image alt="GitHub" src="/logos/github.svg" width={20} height={20} />
+                        Continue with GitHub
+                      </Button>
+                    )}
+                    {googleEnabled && (
+                      <Button
+                        onClick={signInGoogle}
+                        variant="outline"
+                        className="w-full"
+                        type="button"
+                        disabled={isPending}
+                      >
+                        <Image alt="Google" src="/logos/google.svg" width={20} height={20} />
+                        Continue with Google
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <div className="grid gap-6">
                   <FormField
                     control={form.control}
@@ -135,6 +151,7 @@ export function LoginForm() {
                           <Input
                             type="email"
                             placeholder="m@example.com"
+                            autoComplete="email"
                             {...field}
                           />
                         </FormControl>
@@ -148,13 +165,11 @@ export function LoginForm() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Password</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="password"
-                            placeholder="*********"
-                            {...field}
-                          />
-                        </FormControl>
+                        <PasswordInput
+                          placeholder="Enter your password"
+                          autoComplete="current-password"
+                          {...field}
+                        />
                         <FormMessage />
                       </FormItem>
                     )}

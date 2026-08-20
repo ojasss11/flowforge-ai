@@ -216,6 +216,7 @@ interface EmptyViewProps extends StateViewProps {
   title?: string;
   newButtonLabel?: string;
   actions?: React.ReactNode;
+  icon?: React.ReactNode;
 };
 
 export const EmptyView = ({
@@ -224,12 +225,13 @@ export const EmptyView = ({
   title = "No items",
   newButtonLabel = "Add item",
   actions,
+  icon,
 }: EmptyViewProps) => {
   return (
     <Empty className="border border-dashed bg-white">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <PackageOpenIcon />
+          {icon ?? <PackageOpenIcon />}
         </EmptyMedia>
       </EmptyHeader>
       <EmptyTitle>
@@ -245,6 +247,7 @@ export const EmptyView = ({
           <div className="flex flex-col items-center gap-2 sm:flex-row">
             {!!onNew && (
               <Button onClick={onNew}>
+                <PlusIcon className="size-4" />
                 {newButtonLabel}
               </Button>
             )}

@@ -25,11 +25,14 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { PasswordInput } from "./password-input";
 
 const registerSchema = z.object({
   email: z.email("Please enter a valid email address"),
-  password: z.string().min(1, "Password is required"),
-  confirmPassword: z.string(),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters"),
+  confirmPassword: z.string().min(1, "Please confirm your password"),
 })
 .refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",
@@ -38,11 +41,20 @@ const registerSchema = z.object({
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
-export function RegisterForm() {
+interface RegisterFormProps {
+  githubEnabled?: boolean;
+  googleEnabled?: boolean;
+}
+
+export function RegisterForm({
+  githubEnabled = false,
+  googleEnabled = false,
+}: RegisterFormProps) {
   const router = useRouter();
 
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
+    mode: "onTouched",
     defaultValues: {
       email: "",
       password: "",
@@ -113,28 +125,34 @@ export function RegisterForm() {
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)}>
               <div className="grid gap-6">
-                <div className="flex flex-col gap-4">
-                  <Button
-                    onClick={signInGithub}
-                    variant="outline"
-                    className="w-full"
-                    type="button"
-                    disabled={isPending}
-                  >
-                    <Image alt="GitHub" src="/logos/github.svg" width={20} height={20} />
-                    Continue with GitHub
-                  </Button>
-                  <Button
-                    onClick={signInGoogle}
-                    variant="outline"
-                    className="w-full"
-                    type="button"
-                    disabled={isPending}
-                  >
-                    <Image alt="Google" src="/logos/google.svg" width={20} height={20} />
-                    Continue with Google
-                  </Button>
-                </div>
+                {(githubEnabled || googleEnabled) && (
+                  <div className="flex flex-col gap-4">
+                    {githubEnabled && (
+                      <Button
+                        onClick={signInGithub}
+                        variant="outline"
+                        className="w-full"
+                        type="button"
+                        disabled={isPending}
+                      >
+                        <Image alt="GitHub" src="/logos/github.svg" width={20} height={20} />
+                        Continue with GitHub
+                      </Button>
+                    )}
+                    {googleEnabled && (
+                      <Button
+                        onClick={signInGoogle}
+                        variant="outline"
+                        className="w-full"
+                        type="button"
+                        disabled={isPending}
+                      >
+                        <Image alt="Google" src="/logos/google.svg" width={20} height={20} />
+                        Continue with Google
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <div className="grid gap-6">
                   <FormField
                     control={form.control}
@@ -146,6 +164,7 @@ export function RegisterForm() {
                           <Input
                             type="email"
                             placeholder="m@example.com"
+                            autoComplete="email"
                             {...field}
                           />
                         </FormControl>
@@ -159,13 +178,11 @@ export function RegisterForm() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Password</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="password"
-                            placeholder="*********"
-                            {...field}
-                          />
-                        </FormControl>
+                        <PasswordInput
+                          placeholder="At least 8 characters"
+                          autoComplete="new-password"
+                          {...field}
+                        />
                         <FormMessage />
                       </FormItem>
                     )}
@@ -176,13 +193,11 @@ export function RegisterForm() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Confirm Password</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="password"
-                            placeholder="*********"
-                            {...field}
-                          />
-                        </FormControl>
+                        <PasswordInput
+                          placeholder="Re-enter your password"
+                          autoComplete="new-password"
+                          {...field}
+                        />
                         <FormMessage />
                       </FormItem>
                     )}

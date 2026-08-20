@@ -1,0 +1,14 @@
+{
+  "name": "node-domexception",
+  "version": "1.0.0",
+  "description": "Local shim that uses Node's native DOMException",
+  "license": "MIT",
+  "main": "./index.cjs",
+  "exports": {
+    ".": {
+      "import": "./index.mjs",
+      "require": "./index.cjs",
+      "default": "./index.mjs"
+    }
+  }
+}

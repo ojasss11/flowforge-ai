@@ -15,7 +15,9 @@ import { useSuspenseExecutions } from "../hooks/use-executions"
 import { useExecutionsParams } from "../hooks/use-executions-params";
 import type { Execution } from "@/generated/prisma";
 import { ExecutionStatus } from "@/generated/prisma";
-import { CheckCircle2Icon, ClockIcon, Loader2Icon, XCircleIcon } from "lucide-react";
+import { CheckCircle2Icon, ClockIcon, HistoryIcon, Loader2Icon, WorkflowIcon, XCircleIcon } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 export const ExecutionsList = () => {
   const executions = useSuspenseExecutions();
@@ -35,6 +37,14 @@ export const ExecutionsHeader = () => {
     <EntityHeader
       title="Executions"
       description="View your workflow execution history"
+      actions={
+        <Button size="sm" asChild>
+          <Link href="/workflows" prefetch>
+            <WorkflowIcon className="size-4" />
+            Open workflows
+          </Link>
+        </Button>
+      }
     />
   );
 };
@@ -79,7 +89,17 @@ export const ExecutionsError = () => {
 export const ExecutionsEmpty = () => {
   return (
     <EmptyView
-      message="You haven't created any executions yet. Get started by running your first workflow"
+      icon={<HistoryIcon />}
+      title="No executions yet"
+      message="Runs show up here after you trigger a workflow. Open the editor, hit run, and this list will fill in."
+      actions={
+        <Button asChild>
+          <Link href="/workflows" prefetch>
+            <WorkflowIcon className="size-4" />
+            Open workflows
+          </Link>
+        </Button>
+      }
     />
   );
 };
