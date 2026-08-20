@@ -33,10 +33,23 @@ const socialProviders = {
     : {}),
 };
 
+const baseURL =
+  process.env.BETTER_AUTH_URL ||
+  (process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "http://localhost:3000");
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
+  baseURL,
+  trustedOrigins: [
+    process.env.BETTER_AUTH_URL,
+    process.env.NEXT_PUBLIC_APP_URL,
+    "https://flowforge-ai-plum.vercel.app",
+    "https://*.vercel.app",
+  ].filter(Boolean) as string[],
   emailAndPassword: {
     enabled: true,
     autoSignIn: true,
